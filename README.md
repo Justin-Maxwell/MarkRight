@@ -24,6 +24,30 @@ python3 -m pip install -r requirements.txt
 python3 -m pytest -q
 ```
 
+## The command line
+
+`cli.py` is the front door. Which language a file is written in is detected
+from its content, not its extension — no extension for MarkRight is settled —
+so the direction is rarely worth stating.
+
+```bash
+python3 cli.py convert notes.mr -o notes.md
+```
+
+| | |
+|---|---|
+| `cli.py convert FILE` | transpile to the other language. `-o` writes a file, `-` reads stdin |
+| `cli.py convert FILE --to md` | force the target. Naming the language it already is means normalise: across and back |
+| `cli.py lint FILE...` | report on a document. `--severity` raises the floor, `--strict` fails on anything reported |
+| `cli.py check FILE` | round-trip it twice and diff what changed |
+
+A converted document goes to stdout and its warnings to stderr, so a redirect
+writes a clean file and still says what it lost. `check` runs two passes
+because the property is idempotence and not byte identity: the first pass may
+canonicalise, and only a second one changing something again is a defect.
+
+## The scripts
+
 | | |
 |---|---|
 | `python3 preview.py` | writes `preview.html` — source, emitted Markdown, rendered, side by side |
@@ -42,6 +66,7 @@ HYPOTHESIS_PROFILE=thorough python3 -m pytest -q
 
 | | |
 |---|---|
+| `cli.py` | convert, lint and check, from a shell |
 | `markright.py` | line grammar, rail, markers, inline spans. Depends on nothing. |
 | `to_markdown.Options` | transpiler switches; see the mapping document §1 |
 | `to_markdown.py` | MarkRight → GFM |
