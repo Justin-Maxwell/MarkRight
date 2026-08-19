@@ -162,7 +162,12 @@ def lint_tree(doc: Document) -> list[Finding]:
             for span in parsed.spans:
                 if span.kind != "link":
                     continue
-                cut = parsed.plain.find(REF_SEP, span.start, span.end)
+                # An escaped one is display text, not the separator.
+                cut = next(
+                    (i for i in range(span.start, span.end)
+                     if parsed.plain[i] == REF_SEP and i not in parsed.escaped),
+                    -1,
+                )
                 if cut == -1:
                     continue
                 key = parsed.plain[cut + 1:span.end]

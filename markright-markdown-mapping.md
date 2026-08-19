@@ -44,6 +44,24 @@ Both positions round-trip exactly. Off survives because of the data attribute: a
 
 The chip separator `⸵` — `js⸵applyDiscount()` — has no inline form; a code span carries no language.
 
+### Escaping on the way in
+
+A Markdown document may contain MarkRight's own glyphs as ordinary text, and a document *about* MarkRight is full of them. Every one is escaped with `␛` as it is written, or the text reparses as markup on the way back.
+
+| escaped | why |
+|---|---|
+| every opener and closer | `The ⸢bracket pair⸣` would come back **bold** |
+| `␛` itself | an escape consumes the character after it, so a bare one eats a space |
+| the ref separator `⸈` | it cuts a link's display text from its ref key, so an unescaped one cuts in the wrong place |
+
+`⸵` is deliberately not escaped: nothing reads it yet, so escaping it would only make the output uglier. It joins the set the day it means something.
+
+Recovering this needs one more thing from the reader. Resolving an escape puts the bare character back, so `parse_inline` also returns **which positions arrived escaped** — without that, a link whose display text contains `⸈` is indistinguishable from one carrying a ref key.
+
+This was found by `cli.py check README.md`, on this project's own README.
+
+The reverse direction has the same gap and is **not** fixed: MarkRight text containing `*asterisks*` is written to Markdown unescaped and comes back italic. Doing it properly means deciding how aggressive to be — CommonMark backslash-escaping is context-dependent, and escaping everything that *could* matter makes the Markdown markedly less readable, which this mapping otherwise works to avoid.
+
 ## 2. Blocks
 
 A list keyword scopes to the **subtree**, not to the node carrying it. It says how that node's children present, never that the node itself takes a bullet.

@@ -112,6 +112,11 @@ class Text:
     plain: str
     spans: list[Span] = field(default_factory=list)
     unpaired: list[str] = field(default_factory=list)   # left as literals
+    # Positions in plain that arrived escaped. Resolving an escape puts the
+    # bare character back, so without this a reader cannot tell ␛⸈ from ⸈ —
+    # and a link whose display text contains one would be cut at the wrong
+    # place.
+    escaped: frozenset[int] = frozenset()
 
 
 def parse_inline(raw: str) -> Text:
@@ -147,11 +152,13 @@ def parse_inline(raw: str) -> Text:
         elif ch in OPENERS:
             open_stacks.setdefault(OPENERS[ch], []).append(pos)
 
-    remap, out = {}, []
+    remap, out, escaped = {}, [], set()
     for pos, ch in enumerate(chars):
         if pos in consumed:
             continue
         remap[pos] = len(out)
+        if literal[pos]:
+            escaped.add(len(out))
         out.append(ch)
 
     def at_or_after(pos: int) -> int:
@@ -168,7 +175,7 @@ def parse_inline(raw: str) -> Text:
         for pos, ch in enumerate(chars)
         if ch in CLOSERS and not literal[pos] and pos not in consumed
     ]
-    return Text("".join(out), spans, unpaired)
+    return Text("".join(out), spans, unpaired, frozenset(escaped))
 
 
 # --- reading ----------------------------------------------------------------

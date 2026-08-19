@@ -202,7 +202,12 @@ def prepare_spans(raw: str, warnings: list[str]):
     # a sibling metanode, so the key is suppressed and resolved at close.
     suppressed, refkey = set(), {}
     for span in [s for s in spans if s.kind == "link"]:
-        cut = plain.find(REF_SEP, span.start, span.end)
+        # An escaped one is display text, not the separator.
+        cut = next(
+            (i for i in range(span.start, span.end)
+             if plain[i] == REF_SEP and i not in text.escaped),
+            -1,
+        )
         if cut != -1:
             suppressed.update(range(cut, span.end))
             refkey[span.start] = plain[cut + 1:span.end]

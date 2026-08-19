@@ -29,7 +29,7 @@ from html import unescape
 
 from markdown_it import MarkdownIt
 
-from markright import Document, Header, Node, emit
+from markright import CLOSERS, ESCAPE, OPENERS, REF_SEP, Document, Header, Node, emit
 from to_markdown import DESCRIPTION_MARK, JOINER, MARKRIGHT_ATTRIBUTE, UNTITLED
 
 MD = MarkdownIt("commonmark").enable(["strikethrough", "table"])
@@ -85,6 +85,22 @@ HTML_FORMATS = {
 
 TAG = re.compile(r"</?\s*([a-zA-Z][-a-zA-Z0-9]*)([^>]*)>")
 ATTRIBUTE = re.compile(r'([-a-zA-Z0-9]+)\s*=\s*"([^"]*)"')
+
+# MarkRight's own metacharacters. One of these arriving as *content* has to be
+# escaped, or the text it lands in reparses as markup — a Markdown document
+# that happens to contain ⸢ and ⸣ comes back bold, and a literal ␛ swallows
+# whatever follows it. Which is not hypothetical: a document about MarkRight is
+# full of them, and this project's README is one.
+#
+# CHIP_SEP is deliberately absent. Nothing reads it yet, so escaping it would
+# only make the output uglier for no gain; it joins this set the day it means
+# something. REF_SEP is here because it separates a link's display text from
+# its ref key, so an unescaped one inside a link would cut it in the wrong place.
+METACHARACTERS = frozenset({ESCAPE, REF_SEP}) | set(OPENERS) | set(CLOSERS)
+
+
+def as_content(ch: str) -> str:
+    return ESCAPE + ch if ch in METACHARACTERS else ch
 
 
 def format_of(tag: str, attributes: str) -> str | None:
@@ -212,7 +228,10 @@ def to_markright(chars, links, joiners, expansions) -> str:
         for span in opens.get(pos, []):
             out.append("⸉" if span[0] == "link" else BRACKETS[span[0]][0])
         if pos < len(plain):
-            out.append(plain[pos])
+            # Content, not markup: the brackets this function writes are
+            # appended above, and everything here is a character the document
+            # actually contains.
+            out.append(as_content(plain[pos]))
     return "".join(out)
 
 

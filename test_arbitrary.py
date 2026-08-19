@@ -168,3 +168,48 @@ def test_hard_break_survives_as_a_hard_continuation():
 def test_soft_wrap_survives_as_a_soft_continuation():
     once = md_to_mr("one\ntwo\n")
     assert "╰" in once
+
+
+# --- MarkRight's own metacharacters, arriving as content ---------------------
+#
+# A document *about* MarkRight is full of them, and this project's README is
+# one. Written through unescaped they reparse as markup on the way back, which
+# is what `cli.py check README.md` found.
+
+METACHARACTERS = [
+    ("a bracket pair", "The ⸢bracket pair⸣ is bold in MarkRight."),
+    ("one bracket", "The ⸢ glyph opens a bold span."),
+    ("every bracket", "Openers ⸢⹙⹛⸤⁽₍⸡⸦⸉⸌ and closers ⸣⹚⹜⸥⁾₎⸠⸧⸊⸍."),
+    ("inside a code span", "A chip holding `⸢bold⸣` markup."),
+    ("beside real markup", "Mixed **bold** with a literal ⸢ and ⸣ pair."),
+    # ␛ escapes the character after it, so an unescaped one eats a space.
+    ("the escape character", "An escape char ␛ in prose."),
+    ("two escape characters", "Nested ␛␛ double escape."),
+    # The ref separator cuts a link's display text from its key, so an
+    # unescaped one inside the display text cuts it in the wrong place.
+    ("the ref separator in a link", "A [link ⸈holding one](https://example.com)."),
+    ("a closer in a link", "A [link ⸣holding one](https://example.com)."),
+]
+
+
+@pytest.mark.parametrize(
+    "markdown", [m for _, m in METACHARACTERS], ids=[n for n, _ in METACHARACTERS]
+)
+def test_a_metacharacter_survives_as_content(markdown):
+    back, _ = mr_to_md(md_to_mr(markdown))
+    assert back == markdown
+
+
+@pytest.mark.parametrize(
+    "markdown", [m for _, m in METACHARACTERS], ids=[n for n, _ in METACHARACTERS]
+)
+def test_a_metacharacter_is_escaped_on_the_markright_side(markdown):
+    """Not merely that it round-trips — that it round-trips because it was
+    escaped, rather than by some accident of the text."""
+    assert "␛" in md_to_mr(markdown)
+
+
+def test_escaping_does_not_reach_the_markdown_side():
+    """The escape is MarkRight's; Markdown must never see one."""
+    back, _ = mr_to_md(md_to_mr("The ⸢bracket pair⸣ here."))
+    assert "␛" not in back
