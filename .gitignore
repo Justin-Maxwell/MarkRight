@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.hypothesis/
+
+# Generated. preview.py and separator_probe.py rebuild these from source.
+preview*.html
+separator-probe.md

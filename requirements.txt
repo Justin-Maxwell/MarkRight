@@ -1,0 +1,18 @@
+# Runtime
+markdown-it-py>=4.0        # GFM parsing for from_markdown.py
+html5lib>=1.1              # HTML tables, parsed the way a browser parses them
+
+# Development
+pytest>=8.0
+hypothesis>=6.0            # property-based round-trip tests
+
+# Cross-implementation agreement checks (test_renderers.py). Each is a distinct
+# lineage, so agreement between them is evidence rather than one parser agreeing
+# with itself. Optional: the suite skips those tests when fewer than two exist.
+mistune>=3.0
+marko>=2.0
+markdown>=3.0
+
+# preview.py only: renders task lists as checkboxes rather than literal [x],
+# so correct output is not shown as though it were wrong.
+mdit-py-plugins>=0.4
