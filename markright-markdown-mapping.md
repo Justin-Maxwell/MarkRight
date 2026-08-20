@@ -23,7 +23,7 @@ Markdown spells emphasis two ways and strong two ways, and each pair renders ide
 | link `⸉ ⸈ ⸊` | `[text](target)` | `<a>` |
 | superscript `⁽ ⁾` | `<sup>` | `<sup>` |
 | subscript `₍ ₎` | `<sub>` | `<sub>` |
-| spoiler `⸌ ⸍` | — | dropped, warned |
+| spoiler `⸌ ⸍` | `<span data-markright="spoiler">` | `<span>` |
 
 **The underscore forms fall back** to the asterisk spelling when the span sits inside a word or crosses another span, because an underscore will not emphasise intraword. That is the only place underline and highlight lose their distinction, and it warns when it happens.
 
@@ -43,6 +43,16 @@ Where HTML is forced anyway — a table cell, a caption — the off position use
 Both positions round-trip exactly. Off survives because of the data attribute: a bare `markright="…"` parses identically in every implementation measured, but is **non-conforming** HTML, while `data-*` is the spec's own mechanism for author data. Without the attribute a plain `<i>` or `<b>` means what it says — italic and bold.
 
 The chip separator `⸵` — `js⸵applyDiscount()` — has no inline form; a code span carries no language.
+
+### The spoiler is carried, not hidden
+
+A spoiler is entirely MarkRight's idea. No Markdown flavour spells one, and HTML has no element that means it. GitHub and Discord's `||bars||` were measured and are literal text in all four implementations, so they are not a carrier.
+
+So it is a span carrying the same `data-markright` attribute that already carries underline and highlight, which is what makes it survive the round trip. The `class="spoiler"` beside it is there so a site's own CSS can actually hide it — nothing in Markdown will.
+
+That is the honest limit: **no renderer conceals a plain span**, so a spoiler reaching Markdown is visible. It is still a large improvement on what happened before, which was to drop it with a warning and lose the author's intent altogether. Raw HTML passes through in three of four implementations and is escaped by mistune's default, exactly as `<sub>`, `<sup>` and `<details>` are (§9).
+
+Reading it back needs one thing the other formats do not. A closing tag carries no attributes, and a bare `<span>` means nothing, so `</span>` cannot say what it closes — the reader keeps a stack of what each opening tag declared and matches closers against it.
 
 ### Escaping on the way in
 

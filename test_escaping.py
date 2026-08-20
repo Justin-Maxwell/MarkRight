@@ -269,19 +269,19 @@ HAZARD_DOCUMENT = build([
 
 
 def test_the_hazard_rule_is_off_by_default():
-    assert not [f for f in lint(HAZARD_DOCUMENT) if f.code == "MR021"]
+    assert not [f for f in lint(HAZARD_DOCUMENT) if f.code == "MR023"]
 
 
 def test_the_hazard_rule_reports_when_asked():
     found = [f for f in lint(HAZARD_DOCUMENT, markdown_hazards=True)
-             if f.code == "MR021"]
+             if f.code == "MR023"]
     assert len(found) == 1
     assert found[0].severity == "info"
 
 
 def test_it_stays_quiet_on_a_footnote_asterisk():
     source = build([(1, "node", "Terms apply* and more*")])
-    assert not [f for f in lint(source, markdown_hazards=True) if f.code == "MR021"]
+    assert not [f for f in lint(source, markdown_hazards=True) if f.code == "MR023"]
 
 
 def test_it_stays_quiet_inside_a_code_block():
@@ -291,14 +291,14 @@ def test_it_stays_quiet_inside_a_code_block():
         (1, "node", "def f(*args):"),
         (2, "metanode", "⸋ $blockcode=python"),
     ])
-    assert not [f for f in lint(source, markdown_hazards=True) if f.code == "MR021"]
+    assert not [f for f in lint(source, markdown_hazards=True) if f.code == "MR023"]
 
 
 def test_indented_text_is_reported_because_no_escape_fixes_it():
     """Four leading spaces make an indented code block, and only changing the
     indentation prevents that."""
     source = build([(1, "node", "    indented four spaces")])
-    found = [f for f in lint(source, markdown_hazards=True) if f.code == "MR022"]
+    found = [f for f in lint(source, markdown_hazards=True) if f.code == "MR024"]
     assert len(found) == 1
     assert found[0].severity == "warn"
 

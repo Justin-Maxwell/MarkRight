@@ -50,6 +50,16 @@ has a variant, so an empty one of those stays a warning.
 | — | U+2003 | EM SPACE | after the rail run |
 | — | U+2002 | EN SPACE | after the marker |
 
+**Exactly one inline whitespace character in each position, and it is mandatory.** A marker jammed against its rail is malformed, not terse — the line still parses, since there is no such thing as a malformed line, but its absence is reported as an error.
+
+Never a *run*. Consuming one would swallow leading whitespace in the node's own text, which is significant: a line of a fenced code block carries its indentation.
+
+**Read lenient, write canonical.** EM and EN are what a writer emits; a reader accepts the whole `Zs` category — every character in it has a fixed advance, which is what a rail needs to stay a rail. That leniency is not theoretical: a monospace font gives EM and EN the same width, so source authored in a console arrives with plain U+0020 and has to parse (§6).
+
+**Tab is accepted on the way in and never on the way out.** It is a positioning control rather than a width, so it cannot hold a rail — but reading it and normalising it away loses nothing, where dropping the line it turns up on would lose content over a keystroke.
+
+Anything that parses but is not EM or EN is reported as `MR006`, severity info.
+
 ---
 
 ## 2. Line grammar

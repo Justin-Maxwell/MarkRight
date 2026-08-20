@@ -42,9 +42,22 @@ MARKER_OF_KIND = {
 
 EM, EN = " ", " "
 
-# Read lenient, write canonical. A console collapses EM and EN to one width, so
-# source authored there arrives with plain spaces and must still parse.
-SEPARATORS = frozenset({EM, EN, " ", " "})
+# Each position takes exactly one inline whitespace character, and it is
+# mandatory — a marker jammed against the rail is malformed, not terse.
+#
+# Read lenient, write canonical. Nominally EM after the rail and EN after the
+# marker; any Space_Separator is accepted, because a console collapses EM and
+# EN to one width, so source authored there arrives with plain spaces.
+#
+# Space_Separator, the whole category: every character in it has a fixed
+# advance, which is what a rail needs to stay a rail. Tab joins them on the way
+# in only — it is a positioning control rather than a width, so it is read and
+# normalised away rather than dropping the line it turns up on.
+CANONICAL_SEPARATORS = frozenset(
+    "     　"
+    + "".join(chr(c) for c in range(0x2000, 0x200b))
+)
+SEPARATORS = CANONICAL_SEPARATORS | {"\t"}
 
 SOH, US, CR = "␁", "␟", "␍"   # ␁ ␟ ␍
 
@@ -243,17 +256,32 @@ def parse_line(line: str, lineno: int, warnings: list) -> tuple[int, str, str, b
     # Exactly one separator in each position, never a run. Consuming a run
     # would swallow leading whitespace in the node's own text, which is
     # significant — a line of a fenced code block carries its indentation.
-    if i < len(line) and line[i] in SEPARATORS:
+    #
+    # Mandatory, and its absence is said rather than tolerated in silence: the
+    # line still parses, because there is no such thing as a malformed line,
+    # but a marker jammed against the rail was not what anyone meant.
+    spaced = i < len(line) and line[i] in SEPARATORS
+    if spaced:
         i += 1
     if i >= len(line) or line[i] not in KIND_OF_MARKER:
+        # Said only once a marker is confirmed, or every line of a document
+        # that is not MarkRight at all would report a missing separator too.
         warnings.append(f"line {lineno}: no marker after the rail run, skipped")
         return None
+    if not spaced:
+        warnings.append(f"line {lineno}: no separator between the rail and the marker")
 
     marker = line[i]
     kind = KIND_OF_MARKER[marker]
     i += 1
-    if i < len(line) and line[i] in SEPARATORS:
-        i += 1
+    if i < len(line):
+        if line[i] in SEPARATORS:
+            i += 1
+        else:
+            # A marker ending the line needs no separator after it — that is a
+            # blank node, which is written ┅ and nothing else. Text jammed
+            # against the marker is a separator that was left out.
+            warnings.append(f"line {lineno}: no separator between the marker and the text")
 
     heavy = rails[0] == RAIL_CONTENT
     if heavy != (kind == "node"):

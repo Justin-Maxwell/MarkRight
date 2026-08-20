@@ -71,7 +71,6 @@ DELIMITERS = {
 # mistune, marko and Python-Markdown; see renderers.py.
 INTRAWORD_FALLBACK = {"_": "*", "__": "**"}
 COLLAPSES_TO = {"underline": "italic", "highlight": "bold"}
-OUT_OF_PROFILE = {"spoiler"}
 
 
 def table_of(node: Node) -> str | None:
@@ -166,6 +165,19 @@ DEDICATED = {"underline": "u", "highlight": "mark"}
 PRESENTATIONAL = {"underline": "i", "highlight": "b"}
 MARKRIGHT_ATTRIBUTE = "data-markright"
 
+# A spoiler is entirely MarkRight's idea. No Markdown flavour spells one, and
+# HTML has no element that means it — GitHub and Discord's ⟨bars⟩ were measured
+# and are literal text in all four implementations. So it is a span carrying the
+# same attribute that already carries underline and highlight, which is what
+# makes it survive the round trip; the class is there so a site's own CSS can
+# actually hide it.
+#
+# It is *carried*, not hidden: no renderer conceals a plain span. That is an
+# honest limit rather than a failure — being dropped with a warning, which is
+# what happened before, lost the author's intent altogether.
+SPOILER_TAG = "span"
+SPOILER_ATTRIBUTES = f' class="spoiler" {MARKRIGHT_ATTRIBUTE}="spoiler"'
+
 # A description is prose about a node, and unlike a comment it is meant to be
 # seen — so it renders, with the attribute making it recoverable. Suppressed, it
 # becomes a marked comment so an ordinary comment stays distinguishable.
@@ -199,10 +211,6 @@ def prepare_spans(raw: str, warnings: list[str]):
     text = parse_inline(raw)
     plain, spans = text.plain, list(text.spans)
 
-    present = {s.kind for s in spans}
-    for kind in sorted(present & OUT_OF_PROFILE):
-        warnings.append(f"dropped {kind} formatting, no GFM equivalent")
-    spans = [s for s in spans if s.kind not in OUT_OF_PROFILE]
     # A zero-length span carries nothing and would emit a delimiter that never
     # closes, which the reader would then take as opening at that point.
     spans = [s for s in spans if s.end > s.start]
@@ -237,6 +245,8 @@ def prepare_spans(raw: str, warnings: list[str]):
 
 def html_tag(kind: str, options: Options) -> tuple[str, str]:
     """The element a span becomes inside an HTML block."""
+    if kind == "spoiler":
+        return SPOILER_TAG, SPOILER_ATTRIBUTES
     if kind in DEDICATED:
         if options.dedicated_marks:
             return DEDICATED[kind], ""
@@ -315,6 +325,11 @@ def render_inline(raw: str, expansions: dict, warnings: list[str],
     def delimiter_for(span: Span) -> tuple[str, str]:
         if span.kind == "link":
             return ("", "")    # carries its target, not a delimiter pair
+        if span.kind == "spoiler":
+            # HTML, the way sub, sup and details are — no Markdown flavour
+            # spells one. Tags never merge, so no flanking or joiner applies.
+            tag, attributes = html_tag(span.kind, options)
+            return (f"<{tag}{attributes}>", f"</{tag}>")
         if span.kind == "chip":
             # A code span closes on a run of exactly the length that opened it,
             # so content holding backticks needs a longer fence — otherwise the

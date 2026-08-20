@@ -87,8 +87,19 @@ def lint_lines(doc: Document) -> list[Finding]:
                 Finding("MR005", line, "error", f"expected a marker, found {raw[i]!r}")
             )
             continue
-        if raw[gap_start:i] != EM:
-            found.append(Finding("MR006", line, "info", "separator after the rail run is not EM"))
+        # Mandatory, so its absence is an error rather than a style note. One
+        # inline whitespace character, nominally EM here and EN after the
+        # marker; anything else in Space_Separator parses but is not canonical.
+        if gap_start == i:
+            found.append(
+                Finding("MR025", line, "error",
+                        "no separator between the rail run and the marker")
+            )
+        elif raw[gap_start:i] != EM:
+            found.append(
+                Finding("MR006", line, "info",
+                        f"separator after the rail run is {raw[gap_start:i]!r}, not EM")
+            )
 
         marker = raw[i]
         kind = KIND_OF_MARKER[marker]
@@ -99,8 +110,18 @@ def lint_lines(doc: Document) -> list[Finding]:
         text = raw[i:]
         blank = marker == MARK_BLANK and not text
         # A ┅ line stops at the marker, so there is no separator to judge.
-        if not blank and raw[gap_start:i] != EN:
-            found.append(Finding("MR006", line, "info", "separator after the marker is not EN"))
+        if blank:
+            pass
+        elif gap_start == i:
+            found.append(
+                Finding("MR025", line, "error",
+                        "no separator between the marker and the text")
+            )
+        elif raw[gap_start:i] != EN:
+            found.append(
+                Finding("MR006", line, "info",
+                        f"separator after the marker is {raw[gap_start:i]!r}, not EN")
+            )
 
         heavy = rails[0] == RAIL_CONTENT
         if heavy != (kind == "node"):
@@ -299,13 +320,13 @@ def lint_markdown_hazards(doc: Document) -> list[Finding]:
                 if marks:
                     glyphs = " ".join(sorted({parsed.plain[p] for p in marks}))
                     found.append(
-                        Finding("MR021", line, "info",
+                        Finding("MR023", line, "info",
                                 f"Markdown would read this as markup ({glyphs}); "
                                 "the writer escapes it")
                     )
                 if indented(parsed.plain):
                     found.append(
-                        Finding("MR022", line, "warn",
+                        Finding("MR024", line, "warn",
                                 "text opens with four spaces or a tab, which Markdown "
                                 "reads as an indented code block; no escape prevents it")
                     )
