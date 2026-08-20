@@ -280,6 +280,11 @@ Measured, not predicted. Each has a test.
 | underline or highlight inside a word | falls back to italic or bold, warned |
 | thematic breaks, raw HTML | no MarkRight form, warned on import |
 | a parent mixing list items with ordinary blocks | no keyword can say "some of these", so the bullets are lost |
+| a node placed after a deeper heading's subtree | it comes back one level deeper, inside that heading |
+
+**The last one is Markdown's heading model, not a defect.** A heading owns everything after it until the next heading of the same level or higher, so there is no way to write "this block belongs to the `h1`, positioned after the `h2` that precedes it". A MarkRight sibling sitting after a deeper subtree therefore returns as a child of that subtree. The content is intact and the trip is stable from there; only the depth moves.
+
+Giving the node its own `$heading` avoids it, because a heading carries its level explicitly rather than inheriting one from position.
 
 ## 8. What the round trip guarantees
 

@@ -631,9 +631,17 @@ class Builder:
 
         Both are metadata about a node rather than content of their own, so
         they become metanodes on the preceding sibling rather than nodes.
+
+        With no preceding sibling the host itself is what they annotate. That
+        is the ordinary case for a heading: its description is emitted directly
+        beneath it, so at the point the annotation arrives the heading has no
+        node children for it to attach to, and looking only at the children
+        dropped it.
         """
         siblings = host.children if host else self.doc.roots
         owner = next((n for n in reversed(siblings) if n.kind == "node"), None)
+        if owner is None:
+            owner = host
         if owner is None:
             return False
 

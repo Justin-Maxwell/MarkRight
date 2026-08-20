@@ -121,6 +121,52 @@ def test_a_description_takes_no_markup():
     assert md_to_mr(markdown) == source
 
 
+ON_A_HEADING = [
+    ("description", "⸆ What changed, and what it cost"),
+    ("comment", "⸲ a note to self"),
+]
+
+
+@pytest.mark.parametrize("text", [t for _, t in ON_A_HEADING],
+                         ids=[n for n, _ in ON_A_HEADING])
+def test_an_annotation_on_a_heading_survives(text):
+    """A heading's own description is emitted directly beneath it, so when it
+    comes back there is no preceding sibling for it to attach to — the heading
+    itself is what it annotates. Looking only at the heading's children dropped
+    it, with a "no MarkRight form" warning standing in for the loss."""
+    source = build([
+        (1, "node", "Release notes"),
+        (2, "metanode", "⸋ $heading"),
+        (2, "metanode", text),
+    ])
+    markdown, _ = mr_to_md(source)
+    assert md_to_mr(markdown) == source
+
+
+def test_it_is_not_reported_as_an_unsupported_block():
+    from from_markdown import parse_markdown
+
+    markdown, _ = mr_to_md(build([
+        (1, "node", "Release notes"),
+        (2, "metanode", "⸋ $heading"),
+        (2, "metanode", "⸆ A description"),
+    ]))
+    assert not parse_markdown(markdown).warnings
+
+
+def test_a_later_sibling_still_wins_over_the_host():
+    """The fallback is only for when nothing precedes it. Where a node does,
+    that node is still the owner."""
+    source = build([
+        (1, "node", "Release notes"),
+        (2, "metanode", "⸋ $heading"),
+        (2, "node", "Body"),
+        (3, "metanode", "⸆ Belongs to Body"),
+    ])
+    markdown, _ = mr_to_md(source)
+    assert md_to_mr(markdown) == source
+
+
 def test_an_ordinary_comment_from_elsewhere_becomes_the_comment_form():
     once = md_to_mr("Some text.\n\n<!-- someone else's note -->\n")
     assert "⸲ someone else's note" in once
