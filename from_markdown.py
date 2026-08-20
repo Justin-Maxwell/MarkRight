@@ -101,6 +101,70 @@ ATTRIBUTE = re.compile(r'([-a-zA-Z0-9]+)\s*=\s*"([^"]*)"')
 METACHARACTERS = frozenset({ESCAPE, REF_SEP}) | set(OPENERS) | set(CLOSERS)
 
 
+PRIVATE_USE = range(0xE000, 0xF900)
+
+
+def resolve_escapes(source: str) -> tuple[str, dict[str, str]]:
+    """Apply ␛ before Markdown is parsed at all.
+
+    ␛ binds in every parser this transpiler runs, with no exception for code
+    spans or fences — an exception is exactly what makes CommonMark's own
+    backslash hard to reason about, where `` `\\` `` is a code span holding a
+    backslash because code spans bind tighter.
+
+    So `` `x␛` `` has no closing delimiter: the ␛ takes the backtick, one ␛
+    comes off, and a bare backtick travels on as content. For markdown-it to
+    see it that way the character has to be gone before it looks, so each
+    escaped character is swapped for a placeholder here and swapped back once
+    the token stream exists.
+
+    Returns the rewritten source and the table that undoes it.
+    """
+    if ESCAPE not in source:
+        return source, {}
+
+    taken = {ord(c) for c in source if ord(c) in PRIVATE_USE}
+    free = (chr(c) for c in PRIVATE_USE if c not in taken)
+
+    out: list[str] = []
+    restore: dict[str, str] = {}
+    i = 0
+    while i < len(source):
+        if source[i] != ESCAPE:
+            out.append(source[i])
+            i += 1
+            continue
+        run = i
+        while run < len(source) and source[run] == ESCAPE:
+            run += 1
+        # One comes off per pass; the rest are data and travel on as text.
+        out.append(ESCAPE * (run - i - 1))
+        if run < len(source):
+            mark = next(free)
+            restore[mark] = source[run]
+            out.append(mark)
+            run += 1
+        i = run
+    return "".join(out), restore
+
+
+def restore_escapes(tokens: list, restore: dict[str, str]) -> None:
+    """Put the escaped characters back, once markdown-it has stopped looking."""
+    def undo(text: str) -> str:
+        return "".join(restore.get(ch, ch) for ch in text)
+
+    for token in tokens:
+        if token.content:
+            token.content = undo(token.content)
+        if token.info:
+            token.info = undo(token.info)
+        if token.attrs:
+            token.attrs = {k: undo(v) if isinstance(v, str) else v
+                           for k, v in dict(token.attrs).items()}
+        if token.children:
+            restore_escapes(token.children, restore)
+
+
 def as_content(text: str) -> str:
     """Text to MarkRight source, with every metacharacter escaped.
 
@@ -772,7 +836,11 @@ class Builder:
 
 def parse_markdown(source: str, dialect: str = "boxdraw") -> Document:
     builder = Builder(dialect)
-    builder.blocks(MD.parse(source), 0, None)
+    text, restore = resolve_escapes(source)
+    tokens = MD.parse(text)
+    if restore:
+        restore_escapes(tokens, restore)
+    builder.blocks(tokens, 0, None)
     for root in builder.doc.roots:
         builder.restore_keywords(root)
     return builder.doc

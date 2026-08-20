@@ -18,6 +18,7 @@ saying "emit real Markdown syntax", and it is the only way to do so.
 import pytest
 
 from examples import build
+from from_markdown import as_content
 from from_markdown import transpile as md_to_mr
 from hazards import positions
 from lint import lint
@@ -60,22 +61,29 @@ def test_every_character_of_a_run_is_marked_escaped(raw, plain):
     assert parse_inline(raw).escaped == frozenset(range(len(plain)))
 
 
-@pytest.mark.parametrize("count", [0, 1, 2, 3, 4])
-def test_literal_escapes_round_trip(count):
-    """The writer and the reader agreeing. The document says N escapes; the
-    source carries N+1, because the run itself costs one."""
-    document = f"before {'␛' * count} after"
-    source = md_to_mr(document)
-    markdown, _ = mr_to_md(source)
-    assert markdown.split("\n")[0] == document
-    assert md_to_mr(markdown) == source
-
-
 @pytest.mark.parametrize("count", [1, 2, 3, 4])
-def test_writing_n_literal_escapes_takes_n_plus_one(count):
-    written = md_to_mr(f"x {'␛' * count} y").split("\n")[1]
-    assert "␛" * (count + 1) in written
-    assert "␛" * (count + 2) not in written
+def test_markright_source_carries_one_more_escape_than_its_text(count):
+    """Reading strips one per run, so writing has to add one back."""
+    assert as_content("␛" * count + "x") == "␛" * (count + 1) + "x"
+
+
+@pytest.mark.parametrize("depth", [1, 2, 3])
+def test_a_round_trip_spends_one_level_of_escape_depth(depth):
+    """The count is how many parsers a character still has to survive as
+    ordinary text, not a quantity of data — so a document that has been
+    through one has one fewer, and ␛ is the only character this is true of."""
+    markdown = f"A {'␛' * depth} literal."
+    once, _ = mr_to_md(md_to_mr(markdown))
+    assert once == f"A {'␛' * (depth - 1)} literal."
+
+
+def test_escape_depth_bottoms_out_rather_than_oscillating():
+    markdown = "A ␛␛␛ literal."
+    for _ in range(3):
+        markdown, _ = mr_to_md(md_to_mr(markdown))
+    assert "␛" not in markdown
+    again, _ = mr_to_md(md_to_mr(markdown))
+    assert again == markdown
 
 
 def test_a_bare_escape_in_source_is_an_escape_and_not_data():
@@ -83,6 +91,45 @@ def test_a_bare_escape_in_source_is_an_escape_and_not_data():
     character in a document you write two."""
     assert parse_inline("a ␛ b").plain == "a  b"     # the ␛ goes, the space it
     assert parse_inline("a ␛␛ b").plain == "a ␛ b"   # protected stays
+
+
+# --- ␛ binds in the Markdown parser too --------------------------------------
+#
+# It is the transpiler's escape, not MarkRight's, so it binds in every parser
+# the transpiler runs — and with no exception for code spans or fences. An
+# exception is exactly what makes CommonMark's own backslash hard to reason
+# about, where `\` inside a code span is a literal backslash because code
+# spans bind tighter.
+
+BINDS = [
+    ("a closing backtick", "A `x␛` here.", "A `x` here."),
+    ("an opening backtick", "A ␛`x` here.", "A `x` here."),
+    ("a star", "A ␛*x* here.", "A *x* here."),
+    ("a bullet", "␛* not a bullet", "* not a bullet"),
+    ("a star inside a code span", "A `x␛*y` here.", "A ⸦x*y⸧ here."),
+]
+
+
+@pytest.mark.parametrize("markdown,expected", [(m, e) for _, m, e in BINDS],
+                         ids=[n for n, _, _ in BINDS])
+def test_the_escape_binds_before_markdown_is_parsed(markdown, expected):
+    assert md_to_mr(markdown).split("\n")[1][4:] == expected
+
+
+def test_it_binds_inside_a_fenced_block_as_well():
+    """No exception anywhere. ␛ is essentially never in real content — U+241B
+    is a symbol *for* escape — so the cost of the rule holding everywhere is
+    far smaller than the cost of remembering where it does not."""
+    source = md_to_mr("```\na␛*b\n```\n")
+    assert "a*b" in source
+    assert "␛" not in source
+
+
+def test_an_escaped_delimiter_is_written_back_the_markdown_way():
+    """␛ and the backslash both say "literal", so the trip out picks one
+    canonical spelling rather than carrying both."""
+    back, _ = mr_to_md(md_to_mr("A ␛*x* here."))
+    assert back == r"A \*x\* here."
 
 
 def test_a_run_protects_the_character_after_it():

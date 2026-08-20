@@ -60,7 +60,33 @@ Recovering this needs one more thing from the reader. Resolving an escape puts t
 
 This was found by `cli.py check README.md`, on this project's own README.
 
-**Escape runs count linearly, not pairwise.** A run of N leaves N−1 as data and protects the character after it, so `␛␛␛␛*` reads as `␛␛␛*` — not `␛␛*`. Writing N literal escapes therefore takes N+1 rather than doubling. One consequence is an expressiveness limit: a span boundary cannot sit immediately after a literal escape character, because the run would protect the bracket instead of the content. It is warned about and the bracket moves past the run.
+### ␛ belongs to the transpiler, not to MarkRight
+
+It binds in **every parser the transpiler runs**, and there is no exception for code spans or fences. An exception is exactly what makes CommonMark's own backslash hard to reason about, where `` `\` `` is a code span holding a backslash because code spans bind tighter.
+
+So it binds on the Markdown side too, before markdown-it is allowed to look:
+
+```
+A `x␛`  here.   ->   A `x`  here.
+```
+
+That is not a code span. `␛`+`` ` `` is an escaped backtick, so there is no closing delimiter, and a bare backtick travels on as content. Implementing it means resolving `␛` against the raw source and swapping each escaped character for a placeholder, since markdown-it has to have stopped seeing it as a delimiter before it parses.
+
+**Runs count linearly, not pairwise.** One `␛` comes off per pass and what remains travels on, so the count is how many parsers a character still has to survive as ordinary text — a countdown, not a nesting depth. `␛␛␛␛*` reads as `␛␛␛*`.
+
+Two things follow.
+
+`␛␛⸣` is a doubly-escaped `⸣`, so it is not a closer and `⸢bold␛␛⸣` closes nothing. That is the notation saying what it says: a run directly before a bracket *is* the escape of that bracket, so a span boundary never sits directly after one.
+
+And a round trip **spends one level**, because it is a parser:
+
+```
+A ␛␛␛ literal.  ->  A ␛␛ literal.  ->  A ␛ literal.  ->  A  literal.
+```
+
+`␛` is therefore the one character that does not survive a round trip unchanged, and the only one for which byte identity is not the goal. Everything the transpiler itself uses `␛` for is stable at once, because the escape is spent on the pass that reads it — `*this␛*` goes to `*this*` and stays there.
+
+**This document is the counter-example.** It is prose *about* the escape, so it is full of bare `␛`, and `cli.py check` on it is not idempotent: every escape in the text above is spent reading it. Documentation about an escape character is the one genre that cannot survive its own transpiler, and no amount of doubling fixes it — doubling only buys another pass.
 
 ### Escaping on the way out
 

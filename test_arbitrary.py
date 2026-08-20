@@ -182,9 +182,9 @@ METACHARACTERS = [
     ("every bracket", "Openers ⸢⹙⹛⸤⁽₍⸡⸦⸉⸌ and closers ⸣⹚⹜⸥⁾₎⸠⸧⸊⸍."),
     ("inside a code span", "A chip holding `⸢bold⸣` markup."),
     ("beside real markup", "Mixed **bold** with a literal ⸢ and ⸣ pair."),
-    # ␛ escapes the character after it, so an unescaped one eats a space.
-    ("the escape character", "An escape char ␛ in prose."),
-    ("two escape characters", "Nested ␛␛ double escape."),
+    # ␛ is not among these. It is not content that needs escaping — it *is*
+    # the escape, and it binds in the Markdown parser as much as in MarkRight's,
+    # so a bare one here would take the character after it. See test_escaping.
     # The ref separator cuts a link's display text from its key, so an
     # unescaped one inside the display text cuts it in the wrong place.
     ("the ref separator in a link", "A [link ⸈holding one](https://example.com)."),
