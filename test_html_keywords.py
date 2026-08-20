@@ -129,8 +129,8 @@ def test_no_html_reaches_the_markright_side():
 MARKS = [
     (1, "node", "⹛under⹜ and ⸤high⸥ in prose"),
     (1, "node", "In a table"),
+    (2, "metanode", "⸋ $table"),
     (2, "node", "Kind"),
-    (3, "metanode", "⸋ $table"),
     (2, "node", "⹛under⹜ ⸤high⸥"),
 ]
 

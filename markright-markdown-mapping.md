@@ -23,7 +23,7 @@ Markdown spells emphasis two ways and strong two ways, and each pair renders ide
 | link `⸉ ⸈ ⸊` | `[text](target)` | `<a>` |
 | superscript `⁽ ⁾` | `<sup>` | `<sup>` |
 | subscript `₍ ₎` | `<sub>` | `<sub>` |
-| spoiler `⸌ ⸍` | — | dropped, warned |
+| spoiler `⸌ ⸍` | `<span data-markright="spoiler">` | `<span>` |
 
 **The underscore forms fall back** to the asterisk spelling when the span sits inside a word or crosses another span, because an underscore will not emphasise intraword. That is the only place underline and highlight lose their distinction, and it warns when it happens.
 
@@ -44,6 +44,16 @@ Both positions round-trip exactly. Off survives because of the data attribute: a
 
 The chip separator `⸵` — `js⸵applyDiscount()` — has no inline form; a code span carries no language.
 
+### The spoiler is carried, not hidden
+
+A spoiler is entirely MarkRight's idea. No Markdown flavour spells one, and HTML has no element that means it. GitHub and Discord's `||bars||` were measured and are literal text in all four implementations, so they are not a carrier.
+
+So it is a span carrying the same `data-markright` attribute that already carries underline and highlight, which is what makes it survive the round trip. The `class="spoiler"` beside it is there so a site's own CSS can actually hide it — nothing in Markdown will.
+
+That is the honest limit: **no renderer conceals a plain span**, so a spoiler reaching Markdown is visible. It is still a large improvement on what happened before, which was to drop it with a warning and lose the author's intent altogether. Raw HTML passes through in three of four implementations and is escaped by mistune's default, exactly as `<sub>`, `<sup>` and `<details>` are (§9).
+
+Reading it back needs one thing the other formats do not. A closing tag carries no attributes, and a bare `<span>` means nothing, so `</span>` cannot say what it closes — the reader keeps a stack of what each opening tag declared and matches closers against it.
+
 ### Escaping on the way in
 
 A Markdown document may contain MarkRight's own glyphs as ordinary text, and a document *about* MarkRight is full of them. Every one is escaped with `␛` as it is written, or the text reparses as markup on the way back.
@@ -60,11 +70,74 @@ Recovering this needs one more thing from the reader. Resolving an escape puts t
 
 This was found by `cli.py check README.md`, on this project's own README.
 
-The reverse direction has the same gap and is **not** fixed: MarkRight text containing `*asterisks*` is written to Markdown unescaped and comes back italic. Doing it properly means deciding how aggressive to be — CommonMark backslash-escaping is context-dependent, and escaping everything that *could* matter makes the Markdown markedly less readable, which this mapping otherwise works to avoid.
+### ␛ belongs to the transpiler, not to MarkRight
+
+It binds in **every parser the transpiler runs**, and there is no exception for code spans or fences. An exception is exactly what makes CommonMark's own backslash hard to reason about, where `` `\` `` is a code span holding a backslash because code spans bind tighter.
+
+So it binds on the Markdown side too, before markdown-it is allowed to look:
+
+```
+A `x␛`  here.   ->   A `x`  here.
+```
+
+That is not a code span. `␛`+`` ` `` is an escaped backtick, so there is no closing delimiter, and a bare backtick travels on as content. Implementing it means resolving `␛` against the raw source and swapping each escaped character for a placeholder, since markdown-it has to have stopped seeing it as a delimiter before it parses.
+
+**Runs count linearly, not pairwise.** One `␛` comes off per pass and what remains travels on, so the count is how many parsers a character still has to survive as ordinary text — a countdown, not a nesting depth. `␛␛␛␛*` reads as `␛␛␛*`.
+
+Two things follow.
+
+`␛␛⸣` is a doubly-escaped `⸣`, so it is not a closer and `⸢bold␛␛⸣` closes nothing. That is the notation saying what it says: a run directly before a bracket *is* the escape of that bracket, so a span boundary never sits directly after one.
+
+And a round trip **spends one level**, because it is a parser:
+
+```
+A ␛␛␛ literal.  ->  A ␛␛ literal.  ->  A ␛ literal.  ->  A  literal.
+```
+
+`␛` is therefore the one character that does not survive a round trip unchanged, and the only one for which byte identity is not the goal. Everything the transpiler itself uses `␛` for is stable at once, because the escape is spent on the pass that reads it — `*this␛*` goes to `*this*` and stays there.
+
+**This document is the counter-example.** It is prose *about* the escape, so it is full of bare `␛`, and `cli.py check` on it is not idempotent: every escape in the text above is spent reading it. Documentation about an escape character is the one genre that cannot survive its own transpiler, and no amount of doubling fixes it — doubling only buys another pass.
+
+### Escaping on the way out
+
+MarkRight spells its own formatting with brackets, so `*` `_` `` ` `` `[` are ordinary content — and content Markdown reads as markup. The protection is a **backslash**, which is Markdown's own mechanism and returns the exact character. A lookalike substitution such as `＊` was measured and rejected: it does stop the emphasis in all four renderers, but the reader then gets `＊`, so `__init__` comes back as `＿＿init＿＿` and is no longer the name of the method. It also collides with fullwidth punctuation, which is ordinary in CJK typography.
+
+What gets a backslash is decided by `hazards.py`, and the two mechanisms there are not the same thing:
+
+| | what makes it markup |
+|---|---|
+| `*` `_` `~` | a **pair** — a run that can open and a later one that can close, by CommonMark's flanking rules |
+| `` ` `` | two runs of **equal length**, wherever they sit; flanking plays no part |
+| `[ ]` | a pair followed by `(` or `[`. A bare pair is literal text, and MarkRight emits no reference definitions for one to resolve against |
+| line starts | position only — `* ` `- ` `#` `>` `1.` a fence, a thematic break |
+
+**A footnote asterisk is safe, and that falls out of the rules rather than being special-cased.** It hugs the end of a word, so it is right-flanking only: it can close, and nothing opens. Two of them still cannot emphasise. `Terms apply*`, `Free* shipping* applies` and `Match *.py and *.md files` all reach Markdown untouched.
+
+Underscore carries the extra intraword restriction, so `snake_case_name` needs nothing either — but `__init__` does, because its runs sit against spaces on the outside and genuinely would come back bold.
+
+Measured against the real round trip over 20,000 random strings drawn from `` *_`[]()~#>-.! a1 ``: **nothing that would break is left unprotected.** About a third of that line noise is protected when it would have survived anyway, which costs one backslash; on prose the rate is far lower, and 18 of 24 sample lines carry none.
+
+Two things it cannot fix. Four leading spaces make an indented code block and no escape prevents that, so it warns. And a backslash is literal inside a code span, so protection stops at its edges — nothing there needs it, because the content is verbatim to Markdown either way.
+
+### The two escapes meet at the passthrough
+
+A character that arrived through `␛` is **exempt** from the Markdown protection and goes out bare. That is the author saying "emit real Markdown syntax", and it is the only way to say it.
+
+```
+*this␛*   ->   *this*   ->   ⹙this⹚
+```
+
+The escaped asterisk is invisible to the hazard test, so the bare one is a lone run, so neither is protected and both reach Markdown. Markdown reads them as emphasis, and reading that back says emphasis. That is documented behaviour, not a defect — and it is stable, since the second pass changes nothing.
+
+`cli.py lint --markdown-hazards` reports what would be escaped, as MR021. It is off by default because nothing it finds is broken.
 
 ## 2. Blocks
 
 A list keyword scopes to the **subtree**, not to the node carrying it. It says how that node's children present, never that the node itself takes a bullet.
+
+**A block that arrives empty is written ┅.** An empty list item, an unlabelled checkbox, an empty heading, a code fence opening on a blank line, an empty summary, an empty cell — every construct the author wrote and left empty takes the blank node marker rather than a bare ━ with nothing after it. On the way in that is decided by construction: nodes standing for a source block are made through the builder's `attach` helper and marked there, while the builder's own scaffolding is constructed directly and is not. On the way out an unmarked empty content node is an **error**, because ┅ is available to say the emptiness was meant and nothing else in the format is.
+
+Markdown holds this only where it has a spelling for an empty block — a bare bullet, an empty cell. It has none for an empty paragraph, so a blank node outside a list or table still does not survive the trip out. That is a limit of the target, not of the marker.
 
 | | |
 |---|---|
@@ -75,7 +148,7 @@ A list keyword scopes to the **subtree**, not to the node carrying it. It says h
 | `$checkbox` / `$checked` | this node takes a checkbox, unchecked or checked |
 | `$blockquote` | this node and its whole subtree are quoted |
 | `$blockcode[=lang]` | fenced, content verbatim, further lines as hard breaks |
-| `$table` | this node holds the column titles; see §3 |
+| `$table[=headerless]` | this node is a table; its first child holds the column titles unless it declares none — see §3 |
 | `$center` / `$right` | column alignment, on a column title |
 
 **With no keyword**, a child takes a bullet only when it has children of its own — a list is the only thing in Markdown that carries unbounded depth, since headings cap at six and do not nest. Once a node is a list item its whole subtree stays in the list, because dropping back to a paragraph would lose the level.
@@ -91,22 +164,51 @@ The last four, and superscript and subscript above, are emitted as **HTML**. No 
 
 ## 3. Tables
 
-A caption node whose own text is the caption, holding a column-title node marked `$table`, then one node per data row. No row tag and no cell tag — position carries both.
+A container node marked `$table`, whose own text is the caption, holding a row of column titles and then one node per data row. No row tag and no cell tag — position carries both.
 
-**The leftmost cell is the row, not a child of it.** A row's first column is what identifies it, so it *is* the node and the remaining cells hang beneath. The same holds for the column titles, whose first one is the `$table` node itself. A table therefore contains **no empty nodes at all** — the earlier shape needed one per row plus one for the header.
+**The keyword sits on the container**, which is the thing it describes. It named the first column title in an earlier revision, which made a table-level fact the property of one cell and left column alignment competing with it for the same node.
+
+**The column titles are the first child.** A header row and a data row are otherwise the same kind of thing, so nothing distinguishes them but position.
+
+**The leftmost cell is the row, not a child of it.** A row's first column is what identifies it, so it *is* the node and the remaining cells hang beneath. That holds for the column titles too, whose first one is the header row node itself. A table therefore contains **no scaffolding nodes at all** — the earlier shape needed one per row plus one for the header.
+
+**A cell the author left empty is written ┅, not ━ with nothing after it.** GFM's `| | |` is two column titles that are deliberately blank, which is how a borderless two-column layout is spelled; without ┅ they are byte-identical to cells that went missing, and the shape cannot round-trip them. See §1 of the glyph spec.
 
 ```
-┋ ━ Quarterly results        caption
-┋┋ ━ Region                  first column title, and the $table node
-┊┊┊ ┄ ⸋ $table
+┋ ━ Quarterly results        the container — its text is the caption
+┊┊ ┄ ⸋ $table
+┋┋ ━ Region                  first column title, and the header row
 ┋┋┋ ━ Revenue                further column titles
+┋┋┋ ━ Change
 ┋┋ ━ EU                      first cell, and the row
 ┋┋┋ ━ 1.2M                   further cells
+┋┋┋ ━ +8%
+┋┋ ━ US
+┋┋┋ ━ 3.4M
+┋┋┋ ━ +2%
+┋┋ ━ APAC
+┋┋┋ ━ 0.9M
+┋┋┋ ━ −4%
+```
+
+An untitled table's container has no caption to carry, so it is written ┅:
+
+```
+┋ ┅
+┊┊ ┄ ⸋ $table
+┋┋ ━ Key
+┋┋┋ ━ Value
+┋┋┋ ━ Default
+┋┋ ━ host
+┋┋┋ ━ phenom
+┋┋┋ ━ localhost
 ```
 
 **Markdown has no caption**, so it is carried by the paragraph immediately before the table, with a blank line between. Dropping the blank line to bind them was measured and does not work: markdown-it and mistune let a table interrupt a paragraph, but **marko and Python-Markdown read the whole thing as one paragraph of literal pipes** — no table at all. So the blank line stays, and with it the cost: a genuine paragraph there is read as a caption. No text is lost and the shape is stable across further trips, but it is a convention rather than a fact about GFM.
 
-**Markdown has no headerless table**, so a MarkRight table with no column titles gets an empty header row and a warning, rather than ceasing to be a table. A `$table` node with neither text nor children is what says "no header" — distinguishing it from one whose text is the first column title.
+**Markdown has no headerless table**, so a MarkRight table with no column titles gets an empty header row and a warning, rather than ceasing to be a table. The table declares it — `⸋ $table=headerless` on the container — rather than leaving a node empty and expecting a reader to infer it. That was the last place in the format where emptiness carried structural meaning, and removing it is what lets MR008 apply to every empty content node without exception.
+
+The distinction survives inside MarkRight but not through GFM: `$table=headerless` and a table whose column titles are blank both emit `|  |  |`, so a headerless table read back from its own Markdown returns as blank column titles. An HTML table can omit the header row outright and would carry it, at the cost of the readable pipe form.
 
 A row longer than the header keeps its cells in MarkRight, per error-tolerant parsing, but every GFM renderer discards the surplus — so that is warned about rather than hidden.
 

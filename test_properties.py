@@ -18,10 +18,12 @@ from hypothesis import assume, given
 from hypothesis import strategies as st
 
 from from_markdown import transpile as md_to_mr
-from markright import CR, EM, EN, MARK_NODE, RAIL_CONTENT, SOH, US, parse_inline
+from markright import (
+    CR, EM, EN, MARK_NODE, RAIL_CONTENT, SOH, US, VERSION, parse_inline,
+)
 from to_markdown import transpile as mr_to_md
 
-HEADER = SOH + "MarkRight" + US + "0.1" + US + "boxdraw" + US + CR
+HEADER = SOH + "MarkRight" + US + VERSION + US + "boxdraw" + US + CR
 
 BRACKETS = {
     "bold": ("⸢", "⸣"),

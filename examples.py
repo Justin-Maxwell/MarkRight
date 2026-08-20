@@ -1,13 +1,22 @@
 """Run the worked examples through the transpiler and print what comes out."""
 
-from markright import CR, EM, EN, MARKER_OF_KIND, RAIL_CONTENT, RAIL_OTHER, SOH, US
+from markright import (
+    CR, EM, EN, MARK_BLANK, MARKER_OF_KIND, RAIL_CONTENT, RAIL_OTHER, SOH, US,
+    VERSION,
+)
 from to_markdown import transpile
 
 
 def build(lines: list[tuple[int, str, str]]) -> str:
-    head = SOH + "MarkRight" + US + US.join(["0.1", "boxdraw", ""]) + CR
+    """Source from (depth, kind, text) triples.
+
+    Kind "blank" is how these tables spell a ┅ line — a content node whose text
+    is empty on purpose. It carries no text, and the line stops at the marker.
+    """
+    head = SOH + "MarkRight" + US + US.join([VERSION, "boxdraw", ""]) + CR
     body = [
-        (RAIL_CONTENT if kind == "node" else RAIL_OTHER) * depth
+        RAIL_CONTENT * depth + EM + MARK_BLANK if kind == "blank"
+        else (RAIL_CONTENT if kind == "node" else RAIL_OTHER) * depth
         + EM + MARKER_OF_KIND[kind] + EN + text
         for depth, kind, text in lines
     ]
@@ -33,7 +42,9 @@ HIERARCHY = [
 ]
 
 # The keyword scopes to the subtree: it bullets children that would otherwise
-# have been paragraphs. Without it, Flour and Water are prose.
+# have been paragraphs. Without it, Flour, Water and Salt are prose. Three
+# leaves rather than two, so a keyword reaching only the first or only the last
+# would be visible in the output.
 KEYWORD_SCOPE = [
     (1, "node", "Notes"),
     (2, "metanode", "⸋ $heading"),
@@ -42,6 +53,7 @@ KEYWORD_SCOPE = [
     (3, "metanode", "⸋ $unordered-list"),
     (3, "node", "Flour"),
     (3, "node", "Water"),
+    (3, "node", "Salt"),
 ]
 
 # Same shape, no keyword — the leaves stay prose.
@@ -52,6 +64,7 @@ KEYWORD_ABSENT = [
     (3, "metanode", "⸋ $heading"),
     (3, "node", "Flour"),
     (3, "node", "Water"),
+    (3, "node", "Salt"),
 ]
 
 # Structural bullets, no keyword anywhere: the child forces the level.
@@ -61,6 +74,7 @@ STRUCTURAL = [
     (2, "node", "Config moved"),
     (3, "node", "Old keys warn"),
     (2, "node", "A plain statement"),
+    (2, "node", "A third sibling, also plain"),
 ]
 
 # Crossing spans are valid data; GFM has to nest them.

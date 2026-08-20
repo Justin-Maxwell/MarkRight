@@ -23,6 +23,7 @@ own syntax; what the Markdown side carries is Markdown's business.
 See markright-markdown-mapping.md §8.
 """
 
+import hazards
 from markright import (
     CHIP_SEP,
     REF_SEP,
@@ -38,11 +39,10 @@ from markright import (
 # would otherwise merge into one the reader cannot split.
 JOINER = "⁠"
 
-# Every table carries a title node, so the table's container is never an empty
-# node. A table with nothing to say uses this, which is recognised on the way
-# out and suppressed rather than drawn — a placeholder that rendered would put
-# the words "table title" above every untitled table.
-UNTITLED = "table title"
+# An untitled table's container is written ┅ — blank because the author had no
+# caption to give, which is a thing the format can now say outright. It used to
+# hold the placeholder string "table title", carried only so the container would
+# not be an empty node, and suppressed on the way out so it never rendered.
 
 # Markdown has two spellings for each of emphasis and strong, and both render
 # identically — _x_ and *x* are both <em>, __x__ and **x** both <strong>. That
@@ -71,13 +71,32 @@ DELIMITERS = {
 # mistune, marko and Python-Markdown; see renderers.py.
 INTRAWORD_FALLBACK = {"_": "*", "__": "**"}
 COLLAPSES_TO = {"underline": "italic", "highlight": "bold"}
-OUT_OF_PROFILE = {"spoiler"}
+
+
+def table_of(node: Node) -> str | None:
+    """A node's $table declaration: "" for an ordinary table, "headerless" for
+    one that declares no column titles, None where this is not a table at all.
+
+    The keyword sits on the container, which is the thing it describes. Putting
+    it on the first column title made a table-level fact the property of one
+    cell, and left alignment on that column fighting it for the same node.
+    """
+    for child in node.children:
+        if child.kind == "metanode" and child.form == "internal":
+            keyword, _, value = child.text[1:].strip().partition("=")
+            if keyword == "$table":
+                return value
+    return None
 
 
 def table_header(node: Node) -> Node | None:
-    """The column-title node of a table caption, or None if this is not one."""
+    """A table's column-titles row, which is its first child — or None where it
+    declares none. Not a test for being a table: a headerless one returns None
+    too, so use table_of for that."""
+    if table_of(node) != "":
+        return None
     kids = [c for c in node.children if c.kind == "node"]
-    return kids[0] if kids and "$table" in keywords_of(kids[0]) else None
+    return kids[0] if kids else None
 
 
 def keywords_of(node: Node) -> set[str]:
@@ -146,6 +165,19 @@ DEDICATED = {"underline": "u", "highlight": "mark"}
 PRESENTATIONAL = {"underline": "i", "highlight": "b"}
 MARKRIGHT_ATTRIBUTE = "data-markright"
 
+# A spoiler is entirely MarkRight's idea. No Markdown flavour spells one, and
+# HTML has no element that means it — GitHub and Discord's ⟨bars⟩ were measured
+# and are literal text in all four implementations. So it is a span carrying the
+# same attribute that already carries underline and highlight, which is what
+# makes it survive the round trip; the class is there so a site's own CSS can
+# actually hide it.
+#
+# It is *carried*, not hidden: no renderer conceals a plain span. That is an
+# honest limit rather than a failure — being dropped with a warning, which is
+# what happened before, lost the author's intent altogether.
+SPOILER_TAG = "span"
+SPOILER_ATTRIBUTES = f' class="spoiler" {MARKRIGHT_ATTRIBUTE}="spoiler"'
+
 # A description is prose about a node, and unlike a comment it is meant to be
 # seen — so it renders, with the attribute making it recoverable. Suppressed, it
 # becomes a marked comment so an ordinary comment stays distinguishable.
@@ -179,10 +211,6 @@ def prepare_spans(raw: str, warnings: list[str]):
     text = parse_inline(raw)
     plain, spans = text.plain, list(text.spans)
 
-    present = {s.kind for s in spans}
-    for kind in sorted(present & OUT_OF_PROFILE):
-        warnings.append(f"dropped {kind} formatting, no GFM equivalent")
-    spans = [s for s in spans if s.kind not in OUT_OF_PROFILE]
     # A zero-length span carries nothing and would emit a delimiter that never
     # closes, which the reader would then take as opening at that point.
     spans = [s for s in spans if s.end > s.start]
@@ -212,11 +240,13 @@ def prepare_spans(raw: str, warnings: list[str]):
             suppressed.update(range(cut, span.end))
             refkey[span.start] = plain[cut + 1:span.end]
 
-    return plain, spans, suppressed, refkey
+    return plain, spans, suppressed, refkey, text.escaped
 
 
 def html_tag(kind: str, options: Options) -> tuple[str, str]:
     """The element a span becomes inside an HTML block."""
+    if kind == "spoiler":
+        return SPOILER_TAG, SPOILER_ATTRIBUTES
     if kind in DEDICATED:
         if options.dedicated_marks:
             return DEDICATED[kind], ""
@@ -230,7 +260,10 @@ def html_tag(kind: str, options: Options) -> tuple[str, str]:
 def render_inline_html(raw: str, expansions: dict, warnings: list[str],
                        options: Options = DEFAULT) -> str:
     """Spans as HTML elements, for content inside an HTML block."""
-    plain, spans, suppressed, refkey = prepare_spans(raw, warnings)
+    # No Markdown is parsed inside an HTML block, so nothing here needs the
+    # backslash protection the Markdown path applies — the escaping that
+    # matters is &, < and >, applied below.
+    plain, spans, suppressed, refkey, _ = prepare_spans(raw, warnings)
 
     def opener(span: Span) -> str:
         if span.kind == "link":
@@ -271,12 +304,43 @@ def render_inline_html(raw: str, expansions: dict, warnings: list[str],
 
 
 def render_inline(raw: str, expansions: dict, warnings: list[str],
-                  options: Options = DEFAULT) -> str:
-    plain, spans, suppressed, refkey = prepare_spans(raw, warnings)
+                  options: Options = DEFAULT, at_line_start: bool = True) -> str:
+    plain, spans, suppressed, refkey, escaped = prepare_spans(raw, warnings)
+
+    # MarkRight spells its formatting with brackets, so * _ ` [ are ordinary
+    # text here — and text Markdown would read as markup. A backslash is
+    # Markdown's own mechanism and returns the exact character, where
+    # substituting a lookalike would not.
+    #
+    # Inside a code span a backslash is literal, so protection stops at its
+    # edges; content there is verbatim to Markdown and needs none.
+    in_code = {p for s in spans if s.kind == "chip" for p in range(s.start, s.end)}
+    protect = hazards.positions(plain, escaped, at_line_start) - in_code
+    if hazards.indented(plain):
+        warnings.append(
+            "node text opens with four spaces or a tab, which Markdown reads as "
+            "an indented code block; no escape prevents that"
+        )
 
     def delimiter_for(span: Span) -> tuple[str, str]:
         if span.kind == "link":
             return ("", "")    # carries its target, not a delimiter pair
+        if span.kind == "spoiler":
+            # HTML, the way sub, sup and details are — no Markdown flavour
+            # spells one. Tags never merge, so no flanking or joiner applies.
+            tag, attributes = html_tag(span.kind, options)
+            return (f"<{tag}{attributes}>", f"</{tag}>")
+        if span.kind == "chip":
+            # A code span closes on a run of exactly the length that opened it,
+            # so content holding backticks needs a longer fence — otherwise the
+            # content ends the span early and the rest of the line is markup.
+            # Content that begins or ends with one also needs a space inside,
+            # which the reader strips again.
+            content = plain[span.start:span.end]
+            longest = max((e - s for s, e in hazards.runs(content, "`")), default=0)
+            fence = "`" * (longest + 1)
+            pad = " " if content.startswith("`") or content.endswith("`") else ""
+            return (fence + pad, pad + fence)
         if span.kind in DEDICATED and options.dedicated_marks:
             tag = DEDICATED[span.kind]
             return (f"<{tag}>", f"</{tag}>")
@@ -378,6 +442,8 @@ def render_inline(raw: str, expansions: dict, warnings: list[str],
                 flush()
             elif pending:
                 deferred = True
+            if pos in protect:
+                out.append("\\")
             out.append(plain[pos])
             last_close = ""
 
@@ -390,18 +456,26 @@ def render(doc: Document, options: Options = DEFAULT) -> tuple[str, list[str]]:
     blocks: list[tuple[bool, str, int]] = []
 
     def body_of(node: Node) -> str:
+        # A table cell never begins a line of its own, so the block rules
+        # cannot apply to it — only the inline ones.
         cell = Attributes([c for c in node.children if c.kind == "metanode"], warnings)
-        return render_inline(node.text, cell.expansions, warnings, options)
+        return render_inline(node.text, cell.expansions, warnings, options,
+                             at_line_start=False)
 
-    def table_parts(header: Node, rows: list[Node]):
+    def table_parts(header: Node | None, rows: list[Node]):
         """Column titles and row cells, with the leftmost cell of each being
-        the node itself rather than a child of it."""
-        further = [c for c in header.children if c.kind == "node"]
-        titles = [] if not (header.text or further) else [header] + further
+        the node itself rather than a child of it.
+
+        A header row that exists counts as column titles whatever it holds —
+        blank ones included. Whether a table has titles at all is declared on
+        the container now, so emptiness no longer has to carry that meaning.
+        """
+        further = [c for c in header.children if c.kind == "node"] if header else []
+        titles = [] if header is None else [header] + further
         cells = [[row] + [c for c in row.children if c.kind == "node"] for row in rows]
         return titles, cells
 
-    def html_table(caption: Node, header: Node, rows: list[Node]) -> str:
+    def html_table(caption: Node, header: Node | None, rows: list[Node]) -> str:
         titles, cells = table_parts(header, rows)
 
         def cell(node: Node, tag: str) -> str:
@@ -431,7 +505,7 @@ def render(doc: Document, options: Options = DEFAULT) -> tuple[str, list[str]]:
         out.append("</table>")
         return "\n".join(out)
 
-    def table_text(header: Node, rows: list[Node], indent: int) -> str:
+    def table_text(header: Node | None, rows: list[Node], indent: int) -> str:
         """Column titles plus rows as a GFM table.
 
         GFM has no caption and no headerless form, so a MarkRight table without
@@ -439,13 +513,7 @@ def render(doc: Document, options: Options = DEFAULT) -> tuple[str, list[str]]:
         longer than the header keeps its extra cells here, but every GFM
         renderer discards them, so that is warned about rather than hidden.
         """
-        # The leftmost cell is the row, not a child of it: a row's first column
-        # is what identifies it, so it is the node and the rest hang beneath.
-        # The same holds for the column titles, whose first one is the $table
-        # node itself. Neither a row nor the header needs an empty node.
-        further = [c for c in header.children if c.kind == "node"]
-        titles = [] if not (header.text or further) else [header] + further
-        cells = [[row] + [c for c in row.children if c.kind == "node"] for row in rows]
+        titles, cells = table_parts(header, rows)
         width = max([len(titles)] + [len(r) for r in cells] + [1])
         if not titles:
             warnings.append("table has no column titles; emitting an empty header row")
@@ -534,16 +602,19 @@ def render(doc: Document, options: Options = DEFAULT) -> tuple[str, list[str]]:
             emit(False, wrapper[1])
             return
 
-        header = table_header(node)
-        if header is not None:
+        if table_of(node) is not None:
+            # The column titles are the first child, so everything after it is a
+            # row — and a table declaring no titles has rows all the way down.
+            header = table_header(node)
+            rows = kids if header is None else kids[1:]
             # A titled table becomes an HTML table, because that is the only
             # place a real <caption> element can live — a caption tag outside a
             # table is discarded by the parser, keeping only its text. An
             # untitled one stays a pipe table, which is far easier to read.
-            if node.text and node.text != UNTITLED:
-                emit(False, html_table(node, header, kids[1:]))
+            if node.text:
+                emit(False, html_table(node, header, rows))
             else:
-                emit(False, table_text(header, kids[1:], indent))
+                emit(False, table_text(header, rows, indent))
             return
 
         if "$blockcode" in attrs.keywords:
@@ -622,7 +693,7 @@ def render(doc: Document, options: Options = DEFAULT) -> tuple[str, list[str]]:
             forced = listed or any(c.kind == "node" for c in kid.children)
             # A heading carries its own level and a table caption's children
             # are table structure, so neither is hierarchy needing a list.
-            exempt = "$heading" in keywords_of(kid) or table_header(kid) is not None
+            exempt = "$heading" in keywords_of(kid) or table_of(kid) is not None
             kid_as_item = as_item or (forced and not exempt)
             walk(kid, kid_as_item, child_indent, child_bullet, child_checkbox, quote)
 

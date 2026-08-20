@@ -29,8 +29,10 @@ from html import unescape
 
 from markdown_it import MarkdownIt
 
-from markright import CLOSERS, ESCAPE, OPENERS, REF_SEP, Document, Header, Node, emit
-from to_markdown import DESCRIPTION_MARK, JOINER, MARKRIGHT_ATTRIBUTE, UNTITLED
+from markright import (
+    CLOSERS, ESCAPE, OPENERS, REF_SEP, VERSION, Document, Header, Node, emit,
+)
+from to_markdown import DESCRIPTION_MARK, JOINER, MARKRIGHT_ATTRIBUTE
 
 MD = MarkdownIt("commonmark").enable(["strikethrough", "table"])
 
@@ -45,6 +47,7 @@ BRACKETS = {
     "chip": ("⸦", "⸧"),
     "super": ("⁽", "⁾"),
     "sub": ("₍", "₎"),
+    "spoiler": ("⸌", "⸍"),
 }
 
 DETAILS = re.compile(r"<details\b([^>]*)>\s*(?:<summary>(.*?)</summary>)?", re.S | re.I)
@@ -86,6 +89,11 @@ HTML_FORMATS = {
 TAG = re.compile(r"</?\s*([a-zA-Z][-a-zA-Z0-9]*)([^>]*)>")
 ATTRIBUTE = re.compile(r'([-a-zA-Z0-9]+)\s*=\s*"([^"]*)"')
 
+# Formats the tag alone cannot tell you, so the attribute has to say. A plain
+# <i> or <b> means italic or bold; a plain <span> means nothing at all. Only
+# the declaration makes any of them underline, highlight or a spoiler.
+DECLARED_FORMATS = ("underline", "highlight", "spoiler")
+
 # MarkRight's own metacharacters. One of these arriving as *content* has to be
 # escaped, or the text it lands in reparses as markup — a Markdown document
 # that happens to contain ⸢ and ⸣ comes back bold, and a literal ␛ swallows
@@ -99,8 +107,95 @@ ATTRIBUTE = re.compile(r'([-a-zA-Z0-9]+)\s*=\s*"([^"]*)"')
 METACHARACTERS = frozenset({ESCAPE, REF_SEP}) | set(OPENERS) | set(CLOSERS)
 
 
-def as_content(ch: str) -> str:
-    return ESCAPE + ch if ch in METACHARACTERS else ch
+PRIVATE_USE = range(0xE000, 0xF900)
+
+
+def resolve_escapes(source: str) -> tuple[str, dict[str, str]]:
+    """Apply ␛ before Markdown is parsed at all.
+
+    ␛ binds in every parser this transpiler runs, with no exception for code
+    spans or fences — an exception is exactly what makes CommonMark's own
+    backslash hard to reason about, where `` `\\` `` is a code span holding a
+    backslash because code spans bind tighter.
+
+    So `` `x␛` `` has no closing delimiter: the ␛ takes the backtick, one ␛
+    comes off, and a bare backtick travels on as content. For markdown-it to
+    see it that way the character has to be gone before it looks, so each
+    escaped character is swapped for a placeholder here and swapped back once
+    the token stream exists.
+
+    Returns the rewritten source and the table that undoes it.
+    """
+    if ESCAPE not in source:
+        return source, {}
+
+    taken = {ord(c) for c in source if ord(c) in PRIVATE_USE}
+    free = (chr(c) for c in PRIVATE_USE if c not in taken)
+
+    out: list[str] = []
+    restore: dict[str, str] = {}
+    i = 0
+    while i < len(source):
+        if source[i] != ESCAPE:
+            out.append(source[i])
+            i += 1
+            continue
+        run = i
+        while run < len(source) and source[run] == ESCAPE:
+            run += 1
+        # One comes off per pass; the rest are data and travel on as text.
+        out.append(ESCAPE * (run - i - 1))
+        if run < len(source):
+            mark = next(free)
+            restore[mark] = source[run]
+            out.append(mark)
+            run += 1
+        i = run
+    return "".join(out), restore
+
+
+def restore_escapes(tokens: list, restore: dict[str, str]) -> None:
+    """Put the escaped characters back, once markdown-it has stopped looking."""
+    def undo(text: str) -> str:
+        return "".join(restore.get(ch, ch) for ch in text)
+
+    for token in tokens:
+        if token.content:
+            token.content = undo(token.content)
+        if token.info:
+            token.info = undo(token.info)
+        if token.attrs:
+            token.attrs = {k: undo(v) if isinstance(v, str) else v
+                           for k, v in dict(token.attrs).items()}
+        if token.children:
+            restore_escapes(token.children, restore)
+
+
+def as_content(text: str) -> str:
+    """Text to MarkRight source, with every metacharacter escaped.
+
+    Escape runs count linearly rather than pairwise — a run of N in the source
+    yields N-1 as data — so N literal escapes are written with N+1, and the run
+    protects whatever follows it, which therefore goes out bare.
+    """
+    out, i = [], 0
+    while i < len(text):
+        if text[i] == ESCAPE:
+            run = i
+            while run < len(text) and text[run] == ESCAPE:
+                run += 1
+            out.append(ESCAPE * (run - i + 1))
+            if run < len(text):
+                out.append(text[run])
+                run += 1
+            i = run
+        elif text[i] in METACHARACTERS:
+            out.append(ESCAPE + text[i])
+            i += 1
+        else:
+            out.append(text[i])
+            i += 1
+    return "".join(out)
 
 
 def format_of(tag: str, attributes: str) -> str | None:
@@ -111,7 +206,7 @@ def format_of(tag: str, attributes: str) -> str | None:
     """
     found = dict(ATTRIBUTE.findall(attributes or ""))
     declared = found.get(MARKRIGHT_ATTRIBUTE)
-    if declared in ("underline", "highlight"):
+    if declared in DECLARED_FORMATS:
         return declared
     return HTML_FORMATS.get(tag.lower())
 
@@ -131,6 +226,7 @@ def segments(inline) -> list[tuple[str, list, list, set]]:
     links: list[tuple[int, int, str]] = []
     joiners: set[int] = set()
     active: list[str] = []
+    html_open: list[tuple[str, str]] = []      # (tag, kind), to match closers
     opened = "node"
     href, link_at = "", 0
 
@@ -149,18 +245,36 @@ def segments(inline) -> list[tuple[str, list, list, set]]:
         elif token.type == "code_inline":
             take(token.content, "chip")
         elif token.type == "html_inline":
-            # Markdown spells superscript, subscript, underline and highlight
-            # with HTML because no flavour spells them any other way. Any tag
-            # that is not one of those is left as literal text.
-            match = TAG.match(token.content.strip())
-            kind = format_of(*match.groups()) if match else None
-            if kind is None:
+            # Markdown spells superscript, subscript, underline, highlight and
+            # the spoiler with HTML, because no flavour spells them any other
+            # way. Any tag that is not one of those is left as literal text.
+            raw = token.content.strip()
+            match = TAG.match(raw)
+            if match is None:
                 take(token.content)
-            elif token.content.strip().startswith("</"):
-                if kind in active:
-                    active.remove(kind)
+            elif raw.startswith("</"):
+                # A closing tag carries no attributes, so what it closes has to
+                # come from the opener it matches — </span> on its own says
+                # nothing, and a plain <span> means nothing either.
+                tag = match.group(1).lower()
+                index = next(
+                    (i for i in range(len(html_open) - 1, -1, -1)
+                     if html_open[i][0] == tag),
+                    None,
+                )
+                if index is None:
+                    take(token.content)
+                else:
+                    kind = html_open.pop(index)[1]
+                    if kind in active:
+                        active.remove(kind)
             else:
-                active.append(kind)
+                kind = format_of(*match.groups())
+                if kind is None:
+                    take(token.content)
+                else:
+                    html_open.append((match.group(1).lower(), kind))
+                    active.append(kind)
         elif token.type in ("softbreak", "hardbreak"):
             out.append((opened, chars, links, joiners))
             opened = "soft" if token.type == "softbreak" else "hard"
@@ -221,17 +335,42 @@ def to_markright(chars, links, joiners, expansions) -> str:
         opens.setdefault(span[1], []).append(span)
         closes.setdefault(span[2], []).append(span)
 
-    out = []
-    for pos in range(len(plain) + 1):
-        for span in closes.get(pos, []):
-            out.append(f"⸈{span[3]}⸊" if span[0] == "link" else BRACKETS[span[0]][1])
-        for span in opens.get(pos, []):
-            out.append("⸉" if span[0] == "link" else BRACKETS[span[0]][0])
-        if pos < len(plain):
-            # Content, not markup: the brackets this function writes are
-            # appended above, and everything here is a character the document
-            # actually contains.
+    def brackets_at(pos: int) -> list[str]:
+        return [
+            f"⸈{s[3]}⸊" if s[0] == "link" else BRACKETS[s[0]][1]
+            for s in closes.get(pos, [])
+        ] + [
+            "⸉" if s[0] == "link" else BRACKETS[s[0]][0]
+            for s in opens.get(pos, [])
+        ]
+
+    out: list[str] = []
+    pos = 0
+    while pos < len(plain):
+        out += brackets_at(pos)
+        if plain[pos] != ESCAPE:
+            # Content, not markup: the brackets are appended above, and
+            # everything here is a character the document actually contains.
             out.append(as_content(plain[pos]))
+            pos += 1
+            continue
+
+        # An escape run has to go out whole: it protects the character after
+        # it, so a bracket landing inside would be swallowed rather than read
+        # as markup.
+        run = pos
+        while run < len(plain) and plain[run] == ESCAPE:
+            run += 1
+        after = run + 1 if run < len(plain) else run
+        out.append(as_content(plain[pos:after]))
+
+        # Nothing can be stranded here. ␛ binds before markdown-it parses, so a
+        # run always takes the delimiter that follows it and the span never
+        # forms — a boundary cannot land inside one. Fuzzed over 30,000 inputs
+        # drawn from ␛ and every delimiter: zero reach this.
+        pos = after
+
+    out += brackets_at(len(plain))
     return "".join(out)
 
 
@@ -240,7 +379,7 @@ def to_markright(chars, links, joiners, expansions) -> str:
 
 class Builder:
     def __init__(self, dialect: str):
-        self.doc = Document(Header("0.1", dialect, ""))
+        self.doc = Document(Header(VERSION, dialect, ""))
         self.headings: list[Node] = []
         self.origin: dict[int, str] = {}
         self.bullets: dict[int, str] = {}
@@ -249,7 +388,11 @@ class Builder:
     # -- tree helpers
 
     def attach(self, parent: Node | None, text: str) -> Node:
-        node = Node(parent.depth + 1 if parent else 1, "node", text)
+        # Everything routed through here stands for a block the author wrote, so
+        # arriving empty means they wrote an empty one — ┅, not a bare ━. The
+        # builder's own scaffolding is constructed directly instead, and that is
+        # what keeps the two apart. inline_onto corrects this when text follows.
+        node = Node(parent.depth + 1 if parent else 1, "node", text, blank=not text)
         (parent.children if parent else self.doc.roots).append(node)
         return node
 
@@ -287,6 +430,10 @@ class Builder:
                 node.text = text
             else:
                 node.continuations.append((opened, text, 0))
+        # Continuations are their own lines; they do not fill this one. A code
+        # block opening on a blank line is the clearest case — that first line
+        # is deliberately empty and the rest follows it.
+        node.blank = not node.text
         for key, target in expansions:
             self.meta(node, f"⸈{key} {target}", "expansion")
 
@@ -401,6 +548,7 @@ class Builder:
         if first is not None and not node.text:
             node.text = first.text
             node.continuations = first.continuations
+            node.blank = first.blank
             node.children.remove(first)
             for grandchild in list(first.children):
                 first.children.remove(grandchild)
@@ -471,6 +619,7 @@ class Builder:
             return
         node.text = first.text
         node.continuations = first.continuations
+        node.blank = first.blank
         node.children.remove(first)
         for grandchild in list(first.children):
             first.children.remove(grandchild)
@@ -523,8 +672,9 @@ class Builder:
 
         depth = host.depth + 1 if host else 1
         caption_element = next(table.iter("caption"), None)
-        caption = Node(depth, "node", self.from_html(caption_element)
-                       if caption_element is not None else UNTITLED)
+        caption_text = (self.from_html(caption_element)
+                        if caption_element is not None else "")
+        caption = Node(depth, "node", caption_text, blank=not caption_text)
         (host.children if host else self.doc.roots).append(caption)
         self.origin[id(caption)] = "item" if in_item else "block"
 
@@ -537,25 +687,32 @@ class Builder:
             if heading and header is not None:
                 continue                       # a second header row is not a shape we make
             # The leftmost cell is the row itself, matching the pipe form.
-            first = Node(depth + 1, "node", self.from_html(cells[0]))
+            leading = self.from_html(cells[0])
+            first = Node(depth + 1, "node", leading, blank=not leading)
             caption.children.append(first)
             if heading:
                 header = first
-                self.meta(first, "⸋ $table")
             for cell in cells[1:]:
-                first.children.append(Node(depth + 2, "node", self.from_html(cell)))
+                text = self.from_html(cell)
+                first.children.append(
+                    Node(depth + 2, "node", text, blank=not text)
+                )
             if heading:
-                for title, cell in zip([first] + first.children[1:], cells):
+                # Read the titles before annotating any of them: self.meta puts
+                # metanodes among the children, so a list taken afterwards would
+                # have to know how many to skip.
+                titles = [first] + [c for c in first.children if c.kind == "node"]
+                for title, cell in zip(titles, cells):
                     align = (cell.get("align") or "").lower()
                     if align in ALIGNMENT:
                         self.meta(title, f"⸋ {ALIGNMENT[align]}")
 
-        if header is None:
-            # A table with no header row still needs the marker node, and its
-            # emptiness is what says there are no column titles.
-            marker = Node(depth + 1, "node", "")
-            caption.children.insert(0, marker)
-            self.meta(marker, "⸋ $table")
+        # The column titles are the first child, so a header row appearing after
+        # a data row has to be moved rather than left where it was written.
+        if header is not None and caption.children[:1] != [header]:
+            caption.children.remove(header)
+            caption.children.insert(0, header)
+        self.meta(caption, "⸋ $table" if header is not None else "⸋ $table=headerless")
 
     def from_html(self, element) -> str:
         """One HTML element's content to MarkRight inline markup."""
@@ -564,7 +721,7 @@ class Builder:
 
         def walk(node, active: frozenset) -> None:
             declared = node.get(MARKRIGHT_ATTRIBUTE)
-            kind = (declared if declared in ("underline", "highlight")
+            kind = (declared if declared in DECLARED_FORMATS
                     else HTML_FORMATS.get(node.tag))
             here = active | {kind} if kind else active
             start = len(chars)
@@ -584,14 +741,20 @@ class Builder:
         return to_markright(chars, links, set(), [])
 
     def task_state(self, node: Node) -> bool | None:
-        for marker, state in (("[ ] ", False), ("[x] ", True), ("[X] ", True)):
-            if node.text.startswith(marker):
-                node.text = node.text[len(marker):]
+        for marker, state in (("[ ]", False), ("[x]", True), ("[X]", True)):
+            # An unlabelled box is the whole of the text, with no space after
+            # it to separate a label that was never written. Matching only the
+            # spaced form left it as the literal text "[ ]" — a checkbox that
+            # was not one, rather than a checkbox with nothing to say.
+            if node.text == marker or node.text.startswith(marker + " "):
+                node.text = node.text[len(marker) + 1:]
+                node.blank = not node.text
                 return state
         return None
 
     def table(self, tokens: list, index: int, host: Node | None) -> int:
-        """A GFM table to a caption node holding a column-title node and rows.
+        """A GFM table to a container node marked $table, holding a row of
+        column titles and then one node per data row.
 
         A pipe table carries no title. A titled table is written as an HTML
         table, since a <caption> element outside a <table> is discarded by the
@@ -600,16 +763,16 @@ class Builder:
         siblings = host.children if host else self.doc.roots
         depth = host.depth + 1 if host else 1
 
-        # A pipe table has no caption — a titled table is written as an HTML
-        # table, which is where a real <caption> can live. So the title node
-        # takes the placeholder, and no preceding paragraph is claimed.
-        caption = Node(depth, "node", UNTITLED)
+        # A pipe table has no caption, so the container is blank on purpose —
+        # and no preceding paragraph is claimed for one.
+        caption = Node(depth, "node", "", blank=True)
         siblings.append(caption)
         self.origin[id(caption)] = "block"
+        self.meta(caption, "⸋ $table")
 
+        # GFM requires a header row, so the first child is always the titles.
         header = Node(depth + 1, "node", "")
         caption.children.append(header)
-        self.meta(header, "⸋ $table")
 
         index += 1
         row: Node | None = None
@@ -620,9 +783,9 @@ class Builder:
                 row, column = None, 0
             elif token.type in ("th_open", "td_open"):
                 heading = token.type == "th_open"
-                # The leftmost cell is the row itself, not a child of it — and
-                # the leftmost column title is the $table node. Neither needs an
-                # empty node to hang from.
+                # The leftmost cell is the row itself, not a child of it, and
+                # the header row is no different — neither needs an empty node
+                # to hang from.
                 if column == 0:
                     if heading:
                         cell = header
@@ -633,6 +796,9 @@ class Builder:
                     parent = header if heading else row
                     cell = Node(parent.depth + 1, "node", "")
                     parent.children.append(cell)
+                # inline_onto marks an empty cell ┅, header cells included: a
+                # blank column title is now just a blank cell, with nothing
+                # structural resting on its emptiness.
                 self.inline_onto(cell, tokens[index + 1])
                 # Alignment belongs to the column, and markdown-it repeats the
                 # style on every cell in it. Only the column title keeps it.
@@ -692,7 +858,11 @@ class Builder:
 
 def parse_markdown(source: str, dialect: str = "boxdraw") -> Document:
     builder = Builder(dialect)
-    builder.blocks(MD.parse(source), 0, None)
+    text, restore = resolve_escapes(source)
+    tokens = MD.parse(text)
+    if restore:
+        restore_escapes(tokens, restore)
+    builder.blocks(tokens, 0, None)
     for root in builder.doc.roots:
         builder.restore_keywords(root)
     return builder.doc

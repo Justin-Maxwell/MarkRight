@@ -179,7 +179,7 @@ def command_lint(args: argparse.Namespace) -> int:
     shown, worst = 0, "info"
 
     for path in paths:
-        for finding in lint(read(path)):
+        for finding in lint(read(path), markdown_hazards=args.markdown_hazards):
             if RANK[finding.severity] < floor:
                 continue
             shown += 1
@@ -298,6 +298,12 @@ def build_parser() -> argparse.ArgumentParser:
     lint_command.add_argument(
         "--strict", action="store_true",
         help="exit non-zero on any reported finding, not only on an error",
+    )
+    lint_command.add_argument(
+        "--markdown-hazards", action="store_true",
+        help="also report text Markdown would read as markup, which the writer "
+             "escapes. Nothing here is broken; it is for a document meant to "
+             "survive hand-editing on the Markdown side",
     )
     lint_command.set_defaults(run=command_lint)
 

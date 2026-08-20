@@ -9,7 +9,10 @@ before agreeing to it.
 
 import html
 
-from markright import CR, EM, EN, MARKER_OF_KIND, RAIL_CONTENT, RAIL_OTHER, SOH, US
+from markright import (
+    CR, EM, EN, MARK_BLANK, MARKER_OF_KIND, RAIL_CONTENT, RAIL_OTHER, SOH, US,
+    VERSION,
+)
 from to_markdown import JOINER
 from to_markdown import transpile as mr_to_md
 
@@ -42,12 +45,13 @@ EXAMPLES = [
         (2, "metanode", "⸋ $centered"),
         (2, "node", "Also centred."),
     ]),
-    # The leftmost cell is the row, not a child of it, and the leftmost column
-    # title is the $table node — so a table holds no empty nodes at all.
+    # $table sits on the container. The leftmost cell is the row, not a child of
+    # it, and the column titles are the first child — so a table holds no
+    # unmarked empty nodes at all.
     ("A titled table — becomes HTML, so a real <caption> can exist", [
         (1, "node", "Quarterly results by region"),
+        (2, "metanode", "⸋ $table"),
         (2, "node", "Region"),
-        (3, "metanode", "⸋ $table"),
         (3, "node", "Revenue"),
         (4, "metanode", "⸋ $right"),
         (3, "node", "Change"),
@@ -72,14 +76,39 @@ EXAMPLES = [
         (3, "node", "⹛New market⹜, first full quarter"),
     ]),
     ("An untitled table — stays a pipe table", [
-        (1, "node", "table title"),
+        (1, "blank", ""),
+        (2, "metanode", "⸋ $table"),
         (2, "node", "Key"),
-        (3, "metanode", "⸋ $table"),
         (3, "node", "Value"),
+        (3, "node", "Default"),
         (2, "node", "host"),
         (3, "node", "phenom"),
+        (3, "node", "localhost"),
         (2, "node", "port"),
         (3, "node", "8262"),
+        (3, "node", "8080"),
+        (2, "node", "scheme"),
+        (3, "node", "https"),
+        (3, "node", "http"),
+    ]),
+    # The borderless layout: three column titles the author left empty, which is
+    # what the README uses. Three rather than two shows the ones beyond the
+    # first are handled alike.
+    ("A borderless table — every column title blank on purpose", [
+        (1, "blank", ""),
+        (2, "metanode", "⸋ $table"),
+        (2, "blank", ""),
+        (3, "blank", ""),
+        (3, "blank", ""),
+        (2, "node", "⸦cli.py convert⸧"),
+        (3, "node", "transpile to the other language"),
+        (3, "node", "⸦-o⸧ writes a file"),
+        (2, "node", "⸦cli.py lint⸧"),
+        (3, "node", "report on a document"),
+        (3, "node", "⸦--strict⸧ fails on anything"),
+        (2, "node", "⸦cli.py check⸧"),
+        (3, "node", "round-trip it twice"),
+        (3, "node", "and diff what changed"),
     ]),
     ("A whole document", [
         (1, "node", "Release notes"),
@@ -132,6 +161,15 @@ h2 { font-size: .82rem; text-transform: uppercase; letter-spacing: .07em;
                  color: var(--muted); margin-bottom: .5rem; }
 pre { margin: 0; white-space: pre-wrap; word-break: break-word;
       font: 13px/1.7 ui-monospace, "DejaVu Sans Mono", Menlo, monospace; }
+/* MarkRight source is never re-wrapped. A soft wrap can fall inside the line
+   prefix: word-break splits a rail run mid-way, so a depth-10 node reads as
+   depth 8 followed by depth 2, and even without it the EM SPACE is Line_Break
+   class BA, so the marker can be carried to the next line away from its rail.
+   Measured in this browser, in a narrow pane. It never reaches the bytes — a
+   copy of soft-wrapped text comes back byte-identical, and the parser splits
+   on real newlines — so this is legibility, not corruption. The pane scrolls
+   rather than wrapping. */
+pre.source { white-space: pre; word-break: normal; overflow-x: auto; }
 .rendered { background: var(--bg); overflow-x: auto; }
 .rendered :first-child { margin-top: 0; }
 .rendered :last-child { margin-bottom: 0; }
@@ -149,9 +187,10 @@ pre { margin: 0; white-space: pre-wrap; word-break: break-word;
 
 
 def build(lines):
-    head = SOH + "MarkRight" + US + US.join(["0.1", "boxdraw", ""]) + CR
+    head = SOH + "MarkRight" + US + US.join([VERSION, "boxdraw", ""]) + CR
     body = [
-        (RAIL_CONTENT if kind == "node" else RAIL_OTHER) * depth
+        RAIL_CONTENT * depth + EM + MARK_BLANK if kind == "blank"
+        else (RAIL_CONTENT if kind == "node" else RAIL_OTHER) * depth
         + EM + MARKER_OF_KIND[kind] + EN + text
         for depth, kind, text in lines
     ]
@@ -187,7 +226,7 @@ def main() -> None:
         markdown, warnings = mr_to_md(source)
         out.append(f"<section><h2>{html.escape(title)}</h2><div class='cols'>")
         out.append(
-            '<div class="pane"><div class="label">MarkRight</div><pre>'
+            '<div class="pane"><div class="label">MarkRight</div><pre class="source">'
             + html.escape("\n".join(source.split("\n")[1:]))
             + "</pre></div>"
         )
