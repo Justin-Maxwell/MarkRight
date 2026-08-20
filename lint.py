@@ -12,6 +12,7 @@ parsed cleanly but means nothing.
 
 from dataclasses import dataclass
 
+from hazards import indented, positions
 from markright import (
     EM,
     EN,
@@ -272,11 +273,57 @@ def lint_tables(doc: Document) -> list[Finding]:
     return found
 
 
-def lint(source: str) -> list[Finding]:
+def lint_markdown_hazards(doc: Document) -> list[Finding]:
+    """Text that Markdown would read as markup rather than as content.
+
+    Off by default, because none of it is broken — the writer escapes all of
+    it, and most of what looks alarming is not: `Terms apply*` reaches Markdown
+    untouched, because a footnote asterisk hugs the end of a word and so can
+    only ever close, and a lone run has nothing to pair with.
+
+    This is the first rung of a maximum-deglitch mode, for a document meant to
+    survive hand-editing on the Markdown side — where a backslash the author
+    never wrote is a surprise worth being told about in advance.
+    """
+    found: list[Finding] = []
+
+    def walk(node: Node) -> None:
+        # Fenced content is verbatim on both sides, so it is never escaped and
+        # reporting it would be noise.
+        if "$blockcode" not in keywords_on(node):
+            lines = [(node.text, node.line)]
+            lines += [(text, line) for _, text, line in node.continuations]
+            for text, line in lines:
+                parsed = parse_inline(text)
+                marks = positions(parsed.plain, parsed.escaped)
+                if marks:
+                    glyphs = " ".join(sorted({parsed.plain[p] for p in marks}))
+                    found.append(
+                        Finding("MR021", line, "info",
+                                f"Markdown would read this as markup ({glyphs}); "
+                                "the writer escapes it")
+                    )
+                if indented(parsed.plain):
+                    found.append(
+                        Finding("MR022", line, "warn",
+                                "text opens with four spaces or a tab, which Markdown "
+                                "reads as an indented code block; no escape prevents it")
+                    )
+        for child in node.children:
+            walk(child)
+
+    for root in doc.roots:
+        walk(root)
+    return found
+
+
+def lint(source: str, markdown_hazards: bool = False) -> list[Finding]:
     doc = parse(source)
     findings = lint_lines(doc) + lint_tree(doc) + lint_tables(doc)
     # Nothing to filter. Every empty content node in a well-formed document is
     # now written ┅, including a table's, so MR008 has no exception to carve.
+    if markdown_hazards:
+        findings += lint_markdown_hazards(doc)
     return sorted(findings, key=lambda f: (f.line, f.code))
 
 

@@ -38,7 +38,7 @@ python3 cli.py convert notes.mr -o notes.md
 |---|---|
 | `cli.py convert FILE` | transpile to the other language. `-o` writes a file, `-` reads stdin |
 | `cli.py convert FILE --to md` | force the target. Naming the language it already is means normalise: across and back |
-| `cli.py lint FILE...` | report on a document. `--severity` raises the floor, `--strict` fails on anything reported |
+| `cli.py lint FILE...` | report on a document. `--severity` raises the floor, `--strict` fails on anything reported, `--markdown-hazards` adds what the writer escapes |
 | `cli.py check FILE` | round-trip it twice and diff what changed |
 
 A converted document goes to stdout and its warnings to stderr, so a redirect
@@ -71,6 +71,7 @@ HYPOTHESIS_PROFILE=thorough python3 -m pytest -q
 | `to_markdown.Options` | transpiler switches; see the mapping document §1 |
 | `to_markdown.py` | MarkRight → GFM |
 | `from_markdown.py` | GFM → MarkRight, over markdown-it-py |
+| `hazards.py` | which characters Markdown would read as markup. The writer escapes them, the linter reports them |
 | `lint.py` | reports on a document, never rejects one |
 | `renderers.py` | one Markdown string through every implementation on the machine |
 

@@ -23,6 +23,7 @@ own syntax; what the Markdown side carries is Markdown's business.
 See markright-markdown-mapping.md §8.
 """
 
+import hazards
 from markright import (
     CHIP_SEP,
     REF_SEP,
@@ -231,7 +232,7 @@ def prepare_spans(raw: str, warnings: list[str]):
             suppressed.update(range(cut, span.end))
             refkey[span.start] = plain[cut + 1:span.end]
 
-    return plain, spans, suppressed, refkey
+    return plain, spans, suppressed, refkey, text.escaped
 
 
 def html_tag(kind: str, options: Options) -> tuple[str, str]:
@@ -249,7 +250,10 @@ def html_tag(kind: str, options: Options) -> tuple[str, str]:
 def render_inline_html(raw: str, expansions: dict, warnings: list[str],
                        options: Options = DEFAULT) -> str:
     """Spans as HTML elements, for content inside an HTML block."""
-    plain, spans, suppressed, refkey = prepare_spans(raw, warnings)
+    # No Markdown is parsed inside an HTML block, so nothing here needs the
+    # backslash protection the Markdown path applies — the escaping that
+    # matters is &, < and >, applied below.
+    plain, spans, suppressed, refkey, _ = prepare_spans(raw, warnings)
 
     def opener(span: Span) -> str:
         if span.kind == "link":
@@ -290,12 +294,38 @@ def render_inline_html(raw: str, expansions: dict, warnings: list[str],
 
 
 def render_inline(raw: str, expansions: dict, warnings: list[str],
-                  options: Options = DEFAULT) -> str:
-    plain, spans, suppressed, refkey = prepare_spans(raw, warnings)
+                  options: Options = DEFAULT, at_line_start: bool = True) -> str:
+    plain, spans, suppressed, refkey, escaped = prepare_spans(raw, warnings)
+
+    # MarkRight spells its formatting with brackets, so * _ ` [ are ordinary
+    # text here — and text Markdown would read as markup. A backslash is
+    # Markdown's own mechanism and returns the exact character, where
+    # substituting a lookalike would not.
+    #
+    # Inside a code span a backslash is literal, so protection stops at its
+    # edges; content there is verbatim to Markdown and needs none.
+    in_code = {p for s in spans if s.kind == "chip" for p in range(s.start, s.end)}
+    protect = hazards.positions(plain, escaped, at_line_start) - in_code
+    if hazards.indented(plain):
+        warnings.append(
+            "node text opens with four spaces or a tab, which Markdown reads as "
+            "an indented code block; no escape prevents that"
+        )
 
     def delimiter_for(span: Span) -> tuple[str, str]:
         if span.kind == "link":
             return ("", "")    # carries its target, not a delimiter pair
+        if span.kind == "chip":
+            # A code span closes on a run of exactly the length that opened it,
+            # so content holding backticks needs a longer fence — otherwise the
+            # content ends the span early and the rest of the line is markup.
+            # Content that begins or ends with one also needs a space inside,
+            # which the reader strips again.
+            content = plain[span.start:span.end]
+            longest = max((e - s for s, e in hazards.runs(content, "`")), default=0)
+            fence = "`" * (longest + 1)
+            pad = " " if content.startswith("`") or content.endswith("`") else ""
+            return (fence + pad, pad + fence)
         if span.kind in DEDICATED and options.dedicated_marks:
             tag = DEDICATED[span.kind]
             return (f"<{tag}>", f"</{tag}>")
@@ -397,6 +427,8 @@ def render_inline(raw: str, expansions: dict, warnings: list[str],
                 flush()
             elif pending:
                 deferred = True
+            if pos in protect:
+                out.append("\\")
             out.append(plain[pos])
             last_close = ""
 
@@ -409,8 +441,11 @@ def render(doc: Document, options: Options = DEFAULT) -> tuple[str, list[str]]:
     blocks: list[tuple[bool, str, int]] = []
 
     def body_of(node: Node) -> str:
+        # A table cell never begins a line of its own, so the block rules
+        # cannot apply to it — only the inline ones.
         cell = Attributes([c for c in node.children if c.kind == "metanode"], warnings)
-        return render_inline(node.text, cell.expansions, warnings, options)
+        return render_inline(node.text, cell.expansions, warnings, options,
+                             at_line_start=False)
 
     def table_parts(header: Node | None, rows: list[Node]):
         """Column titles and row cells, with the leftmost cell of each being

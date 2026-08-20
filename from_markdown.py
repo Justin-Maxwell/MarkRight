@@ -101,8 +101,31 @@ ATTRIBUTE = re.compile(r'([-a-zA-Z0-9]+)\s*=\s*"([^"]*)"')
 METACHARACTERS = frozenset({ESCAPE, REF_SEP}) | set(OPENERS) | set(CLOSERS)
 
 
-def as_content(ch: str) -> str:
-    return ESCAPE + ch if ch in METACHARACTERS else ch
+def as_content(text: str) -> str:
+    """Text to MarkRight source, with every metacharacter escaped.
+
+    Escape runs count linearly rather than pairwise — a run of N in the source
+    yields N-1 as data — so N literal escapes are written with N+1, and the run
+    protects whatever follows it, which therefore goes out bare.
+    """
+    out, i = [], 0
+    while i < len(text):
+        if text[i] == ESCAPE:
+            run = i
+            while run < len(text) and text[run] == ESCAPE:
+                run += 1
+            out.append(ESCAPE * (run - i + 1))
+            if run < len(text):
+                out.append(text[run])
+                run += 1
+            i = run
+        elif text[i] in METACHARACTERS:
+            out.append(ESCAPE + text[i])
+            i += 1
+        else:
+            out.append(text[i])
+            i += 1
+    return "".join(out)
 
 
 def format_of(tag: str, attributes: str) -> str | None:
@@ -197,7 +220,7 @@ def runs_of(flags: list[bool]) -> list[tuple[int, int]]:
     return runs
 
 
-def to_markright(chars, links, joiners, expansions) -> str:
+def to_markright(chars, links, joiners, expansions, warnings=None) -> str:
     plain = "".join(ch for ch, _ in chars)
 
     # No guessing. Two runs of one format are the same span exactly when the
@@ -223,17 +246,45 @@ def to_markright(chars, links, joiners, expansions) -> str:
         opens.setdefault(span[1], []).append(span)
         closes.setdefault(span[2], []).append(span)
 
-    out = []
-    for pos in range(len(plain) + 1):
-        for span in closes.get(pos, []):
-            out.append(f"⸈{span[3]}⸊" if span[0] == "link" else BRACKETS[span[0]][1])
-        for span in opens.get(pos, []):
-            out.append("⸉" if span[0] == "link" else BRACKETS[span[0]][0])
-        if pos < len(plain):
-            # Content, not markup: the brackets this function writes are
-            # appended above, and everything here is a character the document
-            # actually contains.
+    def brackets_at(pos: int) -> list[str]:
+        return [
+            f"⸈{s[3]}⸊" if s[0] == "link" else BRACKETS[s[0]][1]
+            for s in closes.get(pos, [])
+        ] + [
+            "⸉" if s[0] == "link" else BRACKETS[s[0]][0]
+            for s in opens.get(pos, [])
+        ]
+
+    out: list[str] = []
+    pos = 0
+    while pos < len(plain):
+        out += brackets_at(pos)
+        if plain[pos] != ESCAPE:
+            # Content, not markup: the brackets are appended above, and
+            # everything here is a character the document actually contains.
             out.append(as_content(plain[pos]))
+            pos += 1
+            continue
+
+        # An escape run has to go out whole: it protects the character after
+        # it, so a bracket landing inside would be swallowed rather than read
+        # as markup.
+        run = pos
+        while run < len(plain) and plain[run] == ESCAPE:
+            run += 1
+        after = run + 1 if run < len(plain) else run
+        out.append(as_content(plain[pos:after]))
+
+        stranded = [b for p in range(pos + 1, after) for b in brackets_at(p)]
+        if stranded and warnings is not None:
+            warnings.append(
+                f"span boundary inside a run of {run - pos} escape character(s); "
+                "no MarkRight spelling places one there, so it moved past the run"
+            )
+        out += stranded
+        pos = after
+
+    out += brackets_at(len(plain))
     return "".join(out)
 
 
@@ -288,7 +339,7 @@ class Builder:
         """Fill a node's text and continuations from one inline token."""
         expansions: list[tuple[str, str]] = []
         for index, (opened, chars, links, joiners) in enumerate(segments(inline)):
-            text = to_markright(chars, links, joiners, expansions)
+            text = to_markright(chars, links, joiners, expansions, self.doc.warnings)
             if index == 0:
                 node.text = text
             else:
@@ -601,7 +652,7 @@ class Builder:
             chars.append((ch, frozenset()))
         for child in element:
             walk(child, frozenset())
-        return to_markright(chars, links, set(), [])
+        return to_markright(chars, links, set(), [], self.doc.warnings)
 
     def task_state(self, node: Node) -> bool | None:
         for marker, state in (("[ ]", False), ("[x]", True), ("[X]", True)):

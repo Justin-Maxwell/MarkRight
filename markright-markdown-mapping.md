@@ -60,7 +60,40 @@ Recovering this needs one more thing from the reader. Resolving an escape puts t
 
 This was found by `cli.py check README.md`, on this project's own README.
 
-The reverse direction has the same gap and is **not** fixed: MarkRight text containing `*asterisks*` is written to Markdown unescaped and comes back italic. Doing it properly means deciding how aggressive to be — CommonMark backslash-escaping is context-dependent, and escaping everything that *could* matter makes the Markdown markedly less readable, which this mapping otherwise works to avoid.
+**Escape runs count linearly, not pairwise.** A run of N leaves N−1 as data and protects the character after it, so `␛␛␛␛*` reads as `␛␛␛*` — not `␛␛*`. Writing N literal escapes therefore takes N+1 rather than doubling. One consequence is an expressiveness limit: a span boundary cannot sit immediately after a literal escape character, because the run would protect the bracket instead of the content. It is warned about and the bracket moves past the run.
+
+### Escaping on the way out
+
+MarkRight spells its own formatting with brackets, so `*` `_` `` ` `` `[` are ordinary content — and content Markdown reads as markup. The protection is a **backslash**, which is Markdown's own mechanism and returns the exact character. A lookalike substitution such as `＊` was measured and rejected: it does stop the emphasis in all four renderers, but the reader then gets `＊`, so `__init__` comes back as `＿＿init＿＿` and is no longer the name of the method. It also collides with fullwidth punctuation, which is ordinary in CJK typography.
+
+What gets a backslash is decided by `hazards.py`, and the two mechanisms there are not the same thing:
+
+| | what makes it markup |
+|---|---|
+| `*` `_` `~` | a **pair** — a run that can open and a later one that can close, by CommonMark's flanking rules |
+| `` ` `` | two runs of **equal length**, wherever they sit; flanking plays no part |
+| `[ ]` | a pair followed by `(` or `[`. A bare pair is literal text, and MarkRight emits no reference definitions for one to resolve against |
+| line starts | position only — `* ` `- ` `#` `>` `1.` a fence, a thematic break |
+
+**A footnote asterisk is safe, and that falls out of the rules rather than being special-cased.** It hugs the end of a word, so it is right-flanking only: it can close, and nothing opens. Two of them still cannot emphasise. `Terms apply*`, `Free* shipping* applies` and `Match *.py and *.md files` all reach Markdown untouched.
+
+Underscore carries the extra intraword restriction, so `snake_case_name` needs nothing either — but `__init__` does, because its runs sit against spaces on the outside and genuinely would come back bold.
+
+Measured against the real round trip over 20,000 random strings drawn from `` *_`[]()~#>-.! a1 ``: **nothing that would break is left unprotected.** About a third of that line noise is protected when it would have survived anyway, which costs one backslash; on prose the rate is far lower, and 18 of 24 sample lines carry none.
+
+Two things it cannot fix. Four leading spaces make an indented code block and no escape prevents that, so it warns. And a backslash is literal inside a code span, so protection stops at its edges — nothing there needs it, because the content is verbatim to Markdown either way.
+
+### The two escapes meet at the passthrough
+
+A character that arrived through `␛` is **exempt** from the Markdown protection and goes out bare. That is the author saying "emit real Markdown syntax", and it is the only way to say it.
+
+```
+*this␛*   ->   *this*   ->   ⹙this⹚
+```
+
+The escaped asterisk is invisible to the hazard test, so the bare one is a lone run, so neither is protected and both reach Markdown. Markdown reads them as emphasis, and reading that back says emphasis. That is documented behaviour, not a defect — and it is stable, since the second pass changes nothing.
+
+`cli.py lint --markdown-hazards` reports what would be escaped, as MR021. It is off by default because nothing it finds is broken.
 
 ## 2. Blocks
 

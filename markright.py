@@ -151,12 +151,24 @@ def parse_inline(raw: str) -> Text:
     An unpaired bracket stays in the text as a literal, per the error-tolerant
     parsing rule — there is no such thing as a malformed line.
     """
+    # One strip per run, never one per pair. A run of N escapes leaves N-1 of
+    # them as data and protects the character after it, so ␛␛␛␛* reads as
+    # ␛␛␛* — not ␛␛* as pairwise counting would give. Counting linearly means
+    # writing N literal escapes takes N+1, rather than doubling.
     chars, literal, i = [], [], 0
     while i < len(raw):
-        if raw[i] == ESCAPE and i + 1 < len(raw):
-            chars.append(raw[i + 1])
-            literal.append(True)
-            i += 2
+        if raw[i] == ESCAPE:
+            run = i
+            while run < len(raw) and raw[run] == ESCAPE:
+                run += 1
+            for _ in range(run - i - 1):
+                chars.append(ESCAPE)
+                literal.append(True)
+            if run < len(raw):
+                chars.append(raw[run])
+                literal.append(True)
+                run += 1
+            i = run
         else:
             chars.append(raw[i])
             literal.append(False)
