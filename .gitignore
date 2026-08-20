@@ -3,6 +3,11 @@ __pycache__/
 .pytest_cache/
 .hypothesis/
 
+# Editor scratch. A vim swap file was committed once by `git add -A`.
+.*.sw[a-p]
+.swp
+*~
+
 # Generated. preview.py and separator_probe.py rebuild these from source.
 preview*.html
 separator-probe.md
