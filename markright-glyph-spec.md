@@ -204,6 +204,16 @@ Nine other Box Drawing characters are taken by Noto Sans Math on the same patter
 
 **OpenSymbol carries ━ but none of ┅ ┉ ┈**, so a chain ranking it above CJK draws the blank marker from a different face than the node marker. Its ━ is already an outlier at advance 332 where every other measured face falls between 600 and 1000, so such a chain is misdrawing the node marker before ┅ is reached. **Accepted rather than fixed**, on the same pattern as the ╰ / └ split above.
 
+**The separators permit a wrap inside the line prefix.** Measured against `LineBreak-17.0.0.txt`: U+2003 EM SPACE and U+2002 EN SPACE are both class **BA**, break-after, so a typographic renderer may carry the marker to the next line away from its rail run. Reproduced in a browser at a 70px column.
+
+**Accepted rather than fixed**, on three findings:
+
+- **It never reaches the bytes.** A copy of soft-wrapped text comes back byte-identical — verified by selection readback, not assumed — and the reader splits on real newlines. This is legibility, not corruption, and no stored document is affected.
+- **U+202F would fix only half of it.** It measures **GL**, glue, and does hold the prefix together under the same wrapping CSS down to 40px. But a character-cell terminal cuts at column N and never consults Line_Break class: the same line splits identically with either separator, and a deep enough rail run splits mid-run. Most editors' soft wrap behaves the same way. The swap buys typographic renderers only, and costs the stepped EM/EN rhythm everywhere.
+- **The fix belongs to whatever displays the source.** `preview.py` sets `white-space: pre` on the MarkRight pane, which holds the prefix together at any width; the pane scrolls instead of wrapping.
+
+Two related measurements, recorded so they are not re-derived. The rail is **1 cell** under glibc `wcwidth` in every locale tested — en_US, ja_JP, zh_CN, ko_KR — against a CJK control at 2, so `EastAsianWidth=Ambiguous` does not widen by locale; treating Ambiguous as double-width is a per-emulator option, not a locale property. And the rail run does **not** break between its own glyphs under UAX #14: with `word-break: normal` it stays whole, including under `lang="ja"`, so the AI→ID resolution does not produce the break opportunity one might expect.
+
 **Nothing is left in reserve for the rail.** ┆ and ┇ are the only other quadruple/triple vertical pair, and ┆ is compromised. A third rail role would need ╎ ╏ from the Neutral group, reintroducing the mixed-width-class problem.
 
 **The marker column is not as tight.** After ┅, two Ambiguous-width horizontals remain and pass both tests against ━: ┉ U+2509 heavy quadruple dash, and ┈ U+2508 light quadruple dash. That is one spare on each rail weight. ─ U+2500 is not among them — seven measured faces carry ─ without ━, and Noto Sans Math cherry-picks it at 838, the same pattern that killed ┆.
@@ -213,7 +223,6 @@ Nine other Box Drawing characters are taken by Noto Sans Math on the same patter
 ## 6. Open items
 
 - **Normalisation posture is NFC-only, and needs stating normatively.** Both separators are NFKC-unstable and fold to U+0020, losing the width distinction. The superscript ordinals in the metadata taxonomy are also NFKC-unstable (¹ → 1). Every glyph in §1 is NFKC-stable; only the separators and the ordinals are at risk.
-- **Separator line-break class.** U+2003 and U+2002 need their Line_Break class confirmed against the wrap hazard — a break-after class would permit a wrap between the rail run and the marker. U+202F (GL, glue) is the safe form if either turns out breakable.
 - **Monospace collapses the separator distinction.** Noto Sans Mono gives EM and EN the same 600, as any monospace font must, so `rail EM marker EN text` renders identically to single spaces in a console. The stepped rhythm exists only in proportional output. Decide which form is canonical.
 - **Leading breaks vertical joins.** Vertical Box Drawing glyphs are drawn overshooting the em box to bridge lines — ink height 1151 in Noto Sans Mono, 1080 in DejaVu Sans, 938 in Noto Sans CJK. The rail joins vertically only at line-height at or below that ratio. Terminals are 1.0 by definition; prose is typically 1.5. No font can compensate. Constrains anything that displays MarkRight source.
 - **Unicode annex entries** for all seven glyphs are outstanding — one `#Unicode` node each with Char, Unicode Name, Codepoint, Block, Roles.

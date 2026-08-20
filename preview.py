@@ -161,6 +161,15 @@ h2 { font-size: .82rem; text-transform: uppercase; letter-spacing: .07em;
                  color: var(--muted); margin-bottom: .5rem; }
 pre { margin: 0; white-space: pre-wrap; word-break: break-word;
       font: 13px/1.7 ui-monospace, "DejaVu Sans Mono", Menlo, monospace; }
+/* MarkRight source is never re-wrapped. A soft wrap can fall inside the line
+   prefix: word-break splits a rail run mid-way, so a depth-10 node reads as
+   depth 8 followed by depth 2, and even without it the EM SPACE is Line_Break
+   class BA, so the marker can be carried to the next line away from its rail.
+   Measured in this browser, in a narrow pane. It never reaches the bytes — a
+   copy of soft-wrapped text comes back byte-identical, and the parser splits
+   on real newlines — so this is legibility, not corruption. The pane scrolls
+   rather than wrapping. */
+pre.source { white-space: pre; word-break: normal; overflow-x: auto; }
 .rendered { background: var(--bg); overflow-x: auto; }
 .rendered :first-child { margin-top: 0; }
 .rendered :last-child { margin-bottom: 0; }
@@ -217,7 +226,7 @@ def main() -> None:
         markdown, warnings = mr_to_md(source)
         out.append(f"<section><h2>{html.escape(title)}</h2><div class='cols'>")
         out.append(
-            '<div class="pane"><div class="label">MarkRight</div><pre>'
+            '<div class="pane"><div class="label">MarkRight</div><pre class="source">'
             + html.escape("\n".join(source.split("\n")[1:]))
             + "</pre></div>"
         )
