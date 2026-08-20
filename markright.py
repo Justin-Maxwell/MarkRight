@@ -1,8 +1,8 @@
 """MarkRight structural reader and writer.
 
-Covers markright-glyph-spec.md (settled 2026-08-18): the version header, the
-depth rail, the four line markers, the separators, the line-prefix grammar, and
-the leading characters of the metadata line taxonomy.
+Covers markright-glyph-spec.md: the version header, the depth rail, the five
+line markers, the separators, the line-prefix grammar, and the leading
+characters of the metadata line taxonomy.
 
 Node text is carried verbatim — inline bracket formats are not parsed yet.
 The Markdown mapping is absent; nothing in it is settled.
@@ -16,17 +16,29 @@ RAIL_CONTENT = "┋"          # ┋ heavy quadruple dash — content
 RAIL_OTHER = "┊"            # ┊ light quadruple dash — everything else
 
 MARK_NODE = "━"             # ━
+MARK_BLANK = "┅"            # ┅ content node whose emptiness is deliberate
 MARK_META = "┄"             # ┄
 MARK_SOFT = "╰"             # ╰ soft break, convenience wrapping
 MARK_HARD = "└"             # └ hard break
 
+# ┅ is a second spelling of the node marker, not a fifth kind. Emptiness is a
+# property of a node's text rather than a role its line plays, and every reader
+# that switches on kind wants a blank cell to still be a cell.
 KIND_OF_MARKER = {
     MARK_NODE: "node",
+    MARK_BLANK: "node",
     MARK_META: "metanode",
     MARK_SOFT: "soft",
     MARK_HARD: "hard",
 }
-MARKER_OF_KIND = {v: k for k, v in KIND_OF_MARKER.items()}
+# Written out rather than inverted from KIND_OF_MARKER: two markers share the
+# "node" kind, and inverting would silently elect ┅ as the one to write.
+MARKER_OF_KIND = {
+    "node": MARK_NODE,
+    "metanode": MARK_META,
+    "soft": MARK_SOFT,
+    "hard": MARK_HARD,
+}
 
 EM, EN = " ", " "
 
@@ -73,9 +85,15 @@ CHIP_SEP = "⸵"
 REF_SEP = "⸈"
 
 
+# ┅ arrived in 0.2. The addition is forward-only — every 0.1 document is a valid
+# 0.2 one, and a 0.1 reader meeting ┅ fails loudly rather than misreading it —
+# so this is a version bump, not the dialect change the header also guards.
+VERSION = "0.2"
+
+
 @dataclass
 class Header:
-    version: str = "0.1"
+    version: str = VERSION
     dialect: str = ""
     user_area: str = ""
 
@@ -87,6 +105,10 @@ class Node:
     text: str
     form: str | None = None                       # set when text opens with a sigil
     line: int = 0
+    # Written ┅ rather than ━: the text is empty because the author meant it,
+    # not because something went missing. Only ever set on kind "node" — ┅ is
+    # heavy, and the heavy rail carries content.
+    blank: bool = False
     children: list["Node"] = field(default_factory=list)
     continuations: list[tuple[str, str, int]] = field(default_factory=list)
 
@@ -190,8 +212,8 @@ def parse_header(line: str) -> Header | None:
     return Header(*(parts + ["", ""])[:3])
 
 
-def parse_line(line: str, lineno: int, warnings: list) -> tuple[int, str, str] | None:
-    """One source line to (depth, kind, text). None for a blank line."""
+def parse_line(line: str, lineno: int, warnings: list) -> tuple[int, str, str, bool] | None:
+    """One source line to (depth, kind, text, blank). None for an empty line."""
     if not line.strip():
         return None
 
@@ -215,7 +237,8 @@ def parse_line(line: str, lineno: int, warnings: list) -> tuple[int, str, str] |
         warnings.append(f"line {lineno}: no marker after the rail run, skipped")
         return None
 
-    kind = KIND_OF_MARKER[line[i]]
+    marker = line[i]
+    kind = KIND_OF_MARKER[marker]
     i += 1
     if i < len(line) and line[i] in SEPARATORS:
         i += 1
@@ -224,7 +247,13 @@ def parse_line(line: str, lineno: int, warnings: list) -> tuple[int, str, str] |
     if heavy != (kind == "node"):
         warnings.append(f"line {lineno}: rail weight and marker disagree")
 
-    return depth, kind, line[i:]
+    # A ┅ that carries text is a contradiction, and the text is the half that
+    # cannot be guessed back — so it wins, and the claim of blankness is what
+    # gets dropped. Reported, never rejected.
+    text = line[i:]
+    if marker == MARK_BLANK and text:
+        warnings.append(f"line {lineno}: ┅ carries text, which is what ━ is for")
+    return depth, kind, text, marker == MARK_BLANK and not text
 
 
 def parse(source: str) -> Document:
@@ -244,7 +273,7 @@ def parse(source: str) -> Document:
         parsed = parse_line(raw, lineno, doc.warnings)
         if parsed is None:
             continue
-        depth, kind, text = parsed
+        depth, kind, text, blank = parsed
 
         if kind in ("soft", "hard"):
             # A continuation attaches to the preceding line at its own depth, so
@@ -262,7 +291,7 @@ def parse(source: str) -> Document:
             stack.pop()
 
         form = META_FORMS.get(text[:1]) if kind == "metanode" else None
-        node = Node(depth, kind, text, form, lineno)
+        node = Node(depth, kind, text, form, lineno, blank)
         (stack[-1].children if stack else doc.roots).append(node)
         stack.append(node)
 
@@ -278,7 +307,12 @@ def emit(doc: Document) -> str:
 
     def walk(node: Node) -> None:
         rail = RAIL_CONTENT if node.kind == "node" else RAIL_OTHER
-        out.append(rail * node.depth + EM + MARKER_OF_KIND[node.kind] + EN + node.text)
+        if node.blank and not node.text and node.kind == "node":
+            # The line stops at the marker. There is no text for the EN to
+            # separate, and a trailing one would be invisible whitespace.
+            out.append(rail * node.depth + EM + MARK_BLANK)
+        else:
+            out.append(rail * node.depth + EM + MARKER_OF_KIND[node.kind] + EN + node.text)
         for kind, text, _ in node.continuations:
             out.append(RAIL_OTHER * node.depth + EM + MARKER_OF_KIND[kind] + EN + text)
         for child in node.children:
@@ -300,6 +334,7 @@ WORKED_EXAMPLE = [
     (2, "soft", "line break"),
     (3, "metanode", "a metanode"),
     (2, "node", "next sibling subnode"),
+    (2, "blank", ""),
     (2, "hard", "paragraph break"),
     (4, "node", "a later node"),
     (4, "soft", "line break"),
@@ -311,9 +346,10 @@ WORKED_EXAMPLE = [
 
 
 def _worked_example_source() -> str:
-    head = SOH + "MarkRight" + US + US.join(["0.1", "boxdraw", ""]) + CR
+    head = SOH + "MarkRight" + US + US.join([VERSION, "boxdraw", ""]) + CR
     body = [
-        (RAIL_CONTENT if kind == "node" else RAIL_OTHER) * depth
+        RAIL_CONTENT * depth + EM + MARK_BLANK if kind == "blank"
+        else (RAIL_CONTENT if kind == "node" else RAIL_OTHER) * depth
         + EM + MARKER_OF_KIND[kind] + EN + text
         for depth, kind, text in WORKED_EXAMPLE
     ]

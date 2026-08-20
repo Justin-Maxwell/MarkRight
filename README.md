@@ -78,7 +78,7 @@ HYPOTHESIS_PROFILE=thorough python3 -m pytest -q
 
 | | |
 |---|---|
-| `markright-glyph-spec.md` | the rail, the four markers, the separators, the line grammar |
+| `markright-glyph-spec.md` | the rail, the five markers, the separators, the line grammar |
 | `markright-markdown-mapping.md` | what the transpiler does, what does not survive, and why |
 | `separator-probe.md` | paste-into-a-renderer test for delimiter separators |
 | `tsr-gate-defects-2026-08-16.md` | defect report against the Tana write gate |

@@ -66,6 +66,10 @@ The reverse direction has the same gap and is **not** fixed: MarkRight text cont
 
 A list keyword scopes to the **subtree**, not to the node carrying it. It says how that node's children present, never that the node itself takes a bullet.
 
+**A block that arrives empty is written ┅.** An empty list item, an unlabelled checkbox, an empty heading, a code fence opening on a blank line, an empty summary, an empty cell — every construct the author wrote and left empty takes the blank node marker rather than a bare ━ with nothing after it. On the way in that is decided by construction: nodes standing for a source block are made through the builder's `attach` helper and marked there, while the builder's own scaffolding is constructed directly and is not. On the way out an unmarked empty content node is an **error**, because ┅ is available to say the emptiness was meant and nothing else in the format is.
+
+Markdown holds this only where it has a spelling for an empty block — a bare bullet, an empty cell. It has none for an empty paragraph, so a blank node outside a list or table still does not survive the trip out. That is a limit of the target, not of the marker.
+
 | | |
 |---|---|
 | `$heading` | ATX heading, level from node depth, clamped at 6 |
@@ -75,7 +79,7 @@ A list keyword scopes to the **subtree**, not to the node carrying it. It says h
 | `$checkbox` / `$checked` | this node takes a checkbox, unchecked or checked |
 | `$blockquote` | this node and its whole subtree are quoted |
 | `$blockcode[=lang]` | fenced, content verbatim, further lines as hard breaks |
-| `$table` | this node holds the column titles; see §3 |
+| `$table[=headerless]` | this node is a table; its first child holds the column titles unless it declares none — see §3 |
 | `$center` / `$right` | column alignment, on a column title |
 
 **With no keyword**, a child takes a bullet only when it has children of its own — a list is the only thing in Markdown that carries unbounded depth, since headings cap at six and do not nest. Once a node is a list item its whole subtree stays in the list, because dropping back to a paragraph would lose the level.
@@ -91,22 +95,51 @@ The last four, and superscript and subscript above, are emitted as **HTML**. No 
 
 ## 3. Tables
 
-A caption node whose own text is the caption, holding a column-title node marked `$table`, then one node per data row. No row tag and no cell tag — position carries both.
+A container node marked `$table`, whose own text is the caption, holding a row of column titles and then one node per data row. No row tag and no cell tag — position carries both.
 
-**The leftmost cell is the row, not a child of it.** A row's first column is what identifies it, so it *is* the node and the remaining cells hang beneath. The same holds for the column titles, whose first one is the `$table` node itself. A table therefore contains **no empty nodes at all** — the earlier shape needed one per row plus one for the header.
+**The keyword sits on the container**, which is the thing it describes. It named the first column title in an earlier revision, which made a table-level fact the property of one cell and left column alignment competing with it for the same node.
+
+**The column titles are the first child.** A header row and a data row are otherwise the same kind of thing, so nothing distinguishes them but position.
+
+**The leftmost cell is the row, not a child of it.** A row's first column is what identifies it, so it *is* the node and the remaining cells hang beneath. That holds for the column titles too, whose first one is the header row node itself. A table therefore contains **no scaffolding nodes at all** — the earlier shape needed one per row plus one for the header.
+
+**A cell the author left empty is written ┅, not ━ with nothing after it.** GFM's `| | |` is two column titles that are deliberately blank, which is how a borderless two-column layout is spelled; without ┅ they are byte-identical to cells that went missing, and the shape cannot round-trip them. See §1 of the glyph spec.
 
 ```
-┋ ━ Quarterly results        caption
-┋┋ ━ Region                  first column title, and the $table node
-┊┊┊ ┄ ⸋ $table
+┋ ━ Quarterly results        the container — its text is the caption
+┊┊ ┄ ⸋ $table
+┋┋ ━ Region                  first column title, and the header row
 ┋┋┋ ━ Revenue                further column titles
+┋┋┋ ━ Change
 ┋┋ ━ EU                      first cell, and the row
 ┋┋┋ ━ 1.2M                   further cells
+┋┋┋ ━ +8%
+┋┋ ━ US
+┋┋┋ ━ 3.4M
+┋┋┋ ━ +2%
+┋┋ ━ APAC
+┋┋┋ ━ 0.9M
+┋┋┋ ━ −4%
+```
+
+An untitled table's container has no caption to carry, so it is written ┅:
+
+```
+┋ ┅
+┊┊ ┄ ⸋ $table
+┋┋ ━ Key
+┋┋┋ ━ Value
+┋┋┋ ━ Default
+┋┋ ━ host
+┋┋┋ ━ phenom
+┋┋┋ ━ localhost
 ```
 
 **Markdown has no caption**, so it is carried by the paragraph immediately before the table, with a blank line between. Dropping the blank line to bind them was measured and does not work: markdown-it and mistune let a table interrupt a paragraph, but **marko and Python-Markdown read the whole thing as one paragraph of literal pipes** — no table at all. So the blank line stays, and with it the cost: a genuine paragraph there is read as a caption. No text is lost and the shape is stable across further trips, but it is a convention rather than a fact about GFM.
 
-**Markdown has no headerless table**, so a MarkRight table with no column titles gets an empty header row and a warning, rather than ceasing to be a table. A `$table` node with neither text nor children is what says "no header" — distinguishing it from one whose text is the first column title.
+**Markdown has no headerless table**, so a MarkRight table with no column titles gets an empty header row and a warning, rather than ceasing to be a table. The table declares it — `⸋ $table=headerless` on the container — rather than leaving a node empty and expecting a reader to infer it. That was the last place in the format where emptiness carried structural meaning, and removing it is what lets MR008 apply to every empty content node without exception.
+
+The distinction survives inside MarkRight but not through GFM: `$table=headerless` and a table whose column titles are blank both emit `|  |  |`, so a headerless table read back from its own Markdown returns as blank column titles. An HTML table can omit the header row outright and would carry it, at the cost of the readable pipe form.
 
 A row longer than the header keeps its cells in MarkRight, per error-tolerant parsing, but every GFM renderer discards the surplus — so that is warned about rather than hidden.
 

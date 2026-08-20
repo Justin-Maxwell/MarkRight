@@ -29,8 +29,10 @@ from html import unescape
 
 from markdown_it import MarkdownIt
 
-from markright import CLOSERS, ESCAPE, OPENERS, REF_SEP, Document, Header, Node, emit
-from to_markdown import DESCRIPTION_MARK, JOINER, MARKRIGHT_ATTRIBUTE, UNTITLED
+from markright import (
+    CLOSERS, ESCAPE, OPENERS, REF_SEP, VERSION, Document, Header, Node, emit,
+)
+from to_markdown import DESCRIPTION_MARK, JOINER, MARKRIGHT_ATTRIBUTE
 
 MD = MarkdownIt("commonmark").enable(["strikethrough", "table"])
 
@@ -240,7 +242,7 @@ def to_markright(chars, links, joiners, expansions) -> str:
 
 class Builder:
     def __init__(self, dialect: str):
-        self.doc = Document(Header("0.1", dialect, ""))
+        self.doc = Document(Header(VERSION, dialect, ""))
         self.headings: list[Node] = []
         self.origin: dict[int, str] = {}
         self.bullets: dict[int, str] = {}
@@ -249,7 +251,11 @@ class Builder:
     # -- tree helpers
 
     def attach(self, parent: Node | None, text: str) -> Node:
-        node = Node(parent.depth + 1 if parent else 1, "node", text)
+        # Everything routed through here stands for a block the author wrote, so
+        # arriving empty means they wrote an empty one — ┅, not a bare ━. The
+        # builder's own scaffolding is constructed directly instead, and that is
+        # what keeps the two apart. inline_onto corrects this when text follows.
+        node = Node(parent.depth + 1 if parent else 1, "node", text, blank=not text)
         (parent.children if parent else self.doc.roots).append(node)
         return node
 
@@ -287,6 +293,10 @@ class Builder:
                 node.text = text
             else:
                 node.continuations.append((opened, text, 0))
+        # Continuations are their own lines; they do not fill this one. A code
+        # block opening on a blank line is the clearest case — that first line
+        # is deliberately empty and the rest follows it.
+        node.blank = not node.text
         for key, target in expansions:
             self.meta(node, f"⸈{key} {target}", "expansion")
 
@@ -401,6 +411,7 @@ class Builder:
         if first is not None and not node.text:
             node.text = first.text
             node.continuations = first.continuations
+            node.blank = first.blank
             node.children.remove(first)
             for grandchild in list(first.children):
                 first.children.remove(grandchild)
@@ -471,6 +482,7 @@ class Builder:
             return
         node.text = first.text
         node.continuations = first.continuations
+        node.blank = first.blank
         node.children.remove(first)
         for grandchild in list(first.children):
             first.children.remove(grandchild)
@@ -523,8 +535,9 @@ class Builder:
 
         depth = host.depth + 1 if host else 1
         caption_element = next(table.iter("caption"), None)
-        caption = Node(depth, "node", self.from_html(caption_element)
-                       if caption_element is not None else UNTITLED)
+        caption_text = (self.from_html(caption_element)
+                        if caption_element is not None else "")
+        caption = Node(depth, "node", caption_text, blank=not caption_text)
         (host.children if host else self.doc.roots).append(caption)
         self.origin[id(caption)] = "item" if in_item else "block"
 
@@ -537,25 +550,32 @@ class Builder:
             if heading and header is not None:
                 continue                       # a second header row is not a shape we make
             # The leftmost cell is the row itself, matching the pipe form.
-            first = Node(depth + 1, "node", self.from_html(cells[0]))
+            leading = self.from_html(cells[0])
+            first = Node(depth + 1, "node", leading, blank=not leading)
             caption.children.append(first)
             if heading:
                 header = first
-                self.meta(first, "⸋ $table")
             for cell in cells[1:]:
-                first.children.append(Node(depth + 2, "node", self.from_html(cell)))
+                text = self.from_html(cell)
+                first.children.append(
+                    Node(depth + 2, "node", text, blank=not text)
+                )
             if heading:
-                for title, cell in zip([first] + first.children[1:], cells):
+                # Read the titles before annotating any of them: self.meta puts
+                # metanodes among the children, so a list taken afterwards would
+                # have to know how many to skip.
+                titles = [first] + [c for c in first.children if c.kind == "node"]
+                for title, cell in zip(titles, cells):
                     align = (cell.get("align") or "").lower()
                     if align in ALIGNMENT:
                         self.meta(title, f"⸋ {ALIGNMENT[align]}")
 
-        if header is None:
-            # A table with no header row still needs the marker node, and its
-            # emptiness is what says there are no column titles.
-            marker = Node(depth + 1, "node", "")
-            caption.children.insert(0, marker)
-            self.meta(marker, "⸋ $table")
+        # The column titles are the first child, so a header row appearing after
+        # a data row has to be moved rather than left where it was written.
+        if header is not None and caption.children[:1] != [header]:
+            caption.children.remove(header)
+            caption.children.insert(0, header)
+        self.meta(caption, "⸋ $table" if header is not None else "⸋ $table=headerless")
 
     def from_html(self, element) -> str:
         """One HTML element's content to MarkRight inline markup."""
@@ -584,14 +604,20 @@ class Builder:
         return to_markright(chars, links, set(), [])
 
     def task_state(self, node: Node) -> bool | None:
-        for marker, state in (("[ ] ", False), ("[x] ", True), ("[X] ", True)):
-            if node.text.startswith(marker):
-                node.text = node.text[len(marker):]
+        for marker, state in (("[ ]", False), ("[x]", True), ("[X]", True)):
+            # An unlabelled box is the whole of the text, with no space after
+            # it to separate a label that was never written. Matching only the
+            # spaced form left it as the literal text "[ ]" — a checkbox that
+            # was not one, rather than a checkbox with nothing to say.
+            if node.text == marker or node.text.startswith(marker + " "):
+                node.text = node.text[len(marker) + 1:]
+                node.blank = not node.text
                 return state
         return None
 
     def table(self, tokens: list, index: int, host: Node | None) -> int:
-        """A GFM table to a caption node holding a column-title node and rows.
+        """A GFM table to a container node marked $table, holding a row of
+        column titles and then one node per data row.
 
         A pipe table carries no title. A titled table is written as an HTML
         table, since a <caption> element outside a <table> is discarded by the
@@ -600,16 +626,16 @@ class Builder:
         siblings = host.children if host else self.doc.roots
         depth = host.depth + 1 if host else 1
 
-        # A pipe table has no caption — a titled table is written as an HTML
-        # table, which is where a real <caption> can live. So the title node
-        # takes the placeholder, and no preceding paragraph is claimed.
-        caption = Node(depth, "node", UNTITLED)
+        # A pipe table has no caption, so the container is blank on purpose —
+        # and no preceding paragraph is claimed for one.
+        caption = Node(depth, "node", "", blank=True)
         siblings.append(caption)
         self.origin[id(caption)] = "block"
+        self.meta(caption, "⸋ $table")
 
+        # GFM requires a header row, so the first child is always the titles.
         header = Node(depth + 1, "node", "")
         caption.children.append(header)
-        self.meta(header, "⸋ $table")
 
         index += 1
         row: Node | None = None
@@ -620,9 +646,9 @@ class Builder:
                 row, column = None, 0
             elif token.type in ("th_open", "td_open"):
                 heading = token.type == "th_open"
-                # The leftmost cell is the row itself, not a child of it — and
-                # the leftmost column title is the $table node. Neither needs an
-                # empty node to hang from.
+                # The leftmost cell is the row itself, not a child of it, and
+                # the header row is no different — neither needs an empty node
+                # to hang from.
                 if column == 0:
                     if heading:
                         cell = header
@@ -633,6 +659,9 @@ class Builder:
                     parent = header if heading else row
                     cell = Node(parent.depth + 1, "node", "")
                     parent.children.append(cell)
+                # inline_onto marks an empty cell ┅, header cells included: a
+                # blank column title is now just a blank cell, with nothing
+                # structural resting on its emptiness.
                 self.inline_onto(cell, tokens[index + 1])
                 # Alignment belongs to the column, and markdown-it repeats the
                 # style on every cell in it. Only the column title keeps it.

@@ -38,11 +38,10 @@ from markright import (
 # would otherwise merge into one the reader cannot split.
 JOINER = "⁠"
 
-# Every table carries a title node, so the table's container is never an empty
-# node. A table with nothing to say uses this, which is recognised on the way
-# out and suppressed rather than drawn — a placeholder that rendered would put
-# the words "table title" above every untitled table.
-UNTITLED = "table title"
+# An untitled table's container is written ┅ — blank because the author had no
+# caption to give, which is a thing the format can now say outright. It used to
+# hold the placeholder string "table title", carried only so the container would
+# not be an empty node, and suppressed on the way out so it never rendered.
 
 # Markdown has two spellings for each of emphasis and strong, and both render
 # identically — _x_ and *x* are both <em>, __x__ and **x** both <strong>. That
@@ -74,10 +73,30 @@ COLLAPSES_TO = {"underline": "italic", "highlight": "bold"}
 OUT_OF_PROFILE = {"spoiler"}
 
 
+def table_of(node: Node) -> str | None:
+    """A node's $table declaration: "" for an ordinary table, "headerless" for
+    one that declares no column titles, None where this is not a table at all.
+
+    The keyword sits on the container, which is the thing it describes. Putting
+    it on the first column title made a table-level fact the property of one
+    cell, and left alignment on that column fighting it for the same node.
+    """
+    for child in node.children:
+        if child.kind == "metanode" and child.form == "internal":
+            keyword, _, value = child.text[1:].strip().partition("=")
+            if keyword == "$table":
+                return value
+    return None
+
+
 def table_header(node: Node) -> Node | None:
-    """The column-title node of a table caption, or None if this is not one."""
+    """A table's column-titles row, which is its first child — or None where it
+    declares none. Not a test for being a table: a headerless one returns None
+    too, so use table_of for that."""
+    if table_of(node) != "":
+        return None
     kids = [c for c in node.children if c.kind == "node"]
-    return kids[0] if kids and "$table" in keywords_of(kids[0]) else None
+    return kids[0] if kids else None
 
 
 def keywords_of(node: Node) -> set[str]:
@@ -393,15 +412,20 @@ def render(doc: Document, options: Options = DEFAULT) -> tuple[str, list[str]]:
         cell = Attributes([c for c in node.children if c.kind == "metanode"], warnings)
         return render_inline(node.text, cell.expansions, warnings, options)
 
-    def table_parts(header: Node, rows: list[Node]):
+    def table_parts(header: Node | None, rows: list[Node]):
         """Column titles and row cells, with the leftmost cell of each being
-        the node itself rather than a child of it."""
-        further = [c for c in header.children if c.kind == "node"]
-        titles = [] if not (header.text or further) else [header] + further
+        the node itself rather than a child of it.
+
+        A header row that exists counts as column titles whatever it holds —
+        blank ones included. Whether a table has titles at all is declared on
+        the container now, so emptiness no longer has to carry that meaning.
+        """
+        further = [c for c in header.children if c.kind == "node"] if header else []
+        titles = [] if header is None else [header] + further
         cells = [[row] + [c for c in row.children if c.kind == "node"] for row in rows]
         return titles, cells
 
-    def html_table(caption: Node, header: Node, rows: list[Node]) -> str:
+    def html_table(caption: Node, header: Node | None, rows: list[Node]) -> str:
         titles, cells = table_parts(header, rows)
 
         def cell(node: Node, tag: str) -> str:
@@ -431,7 +455,7 @@ def render(doc: Document, options: Options = DEFAULT) -> tuple[str, list[str]]:
         out.append("</table>")
         return "\n".join(out)
 
-    def table_text(header: Node, rows: list[Node], indent: int) -> str:
+    def table_text(header: Node | None, rows: list[Node], indent: int) -> str:
         """Column titles plus rows as a GFM table.
 
         GFM has no caption and no headerless form, so a MarkRight table without
@@ -439,13 +463,7 @@ def render(doc: Document, options: Options = DEFAULT) -> tuple[str, list[str]]:
         longer than the header keeps its extra cells here, but every GFM
         renderer discards them, so that is warned about rather than hidden.
         """
-        # The leftmost cell is the row, not a child of it: a row's first column
-        # is what identifies it, so it is the node and the rest hang beneath.
-        # The same holds for the column titles, whose first one is the $table
-        # node itself. Neither a row nor the header needs an empty node.
-        further = [c for c in header.children if c.kind == "node"]
-        titles = [] if not (header.text or further) else [header] + further
-        cells = [[row] + [c for c in row.children if c.kind == "node"] for row in rows]
+        titles, cells = table_parts(header, rows)
         width = max([len(titles)] + [len(r) for r in cells] + [1])
         if not titles:
             warnings.append("table has no column titles; emitting an empty header row")
@@ -534,16 +552,19 @@ def render(doc: Document, options: Options = DEFAULT) -> tuple[str, list[str]]:
             emit(False, wrapper[1])
             return
 
-        header = table_header(node)
-        if header is not None:
+        if table_of(node) is not None:
+            # The column titles are the first child, so everything after it is a
+            # row — and a table declaring no titles has rows all the way down.
+            header = table_header(node)
+            rows = kids if header is None else kids[1:]
             # A titled table becomes an HTML table, because that is the only
             # place a real <caption> element can live — a caption tag outside a
             # table is discarded by the parser, keeping only its text. An
             # untitled one stays a pipe table, which is far easier to read.
-            if node.text and node.text != UNTITLED:
-                emit(False, html_table(node, header, kids[1:]))
+            if node.text:
+                emit(False, html_table(node, header, rows))
             else:
-                emit(False, table_text(header, kids[1:], indent))
+                emit(False, table_text(header, rows, indent))
             return
 
         if "$blockcode" in attrs.keywords:
@@ -622,7 +643,7 @@ def render(doc: Document, options: Options = DEFAULT) -> tuple[str, list[str]]:
             forced = listed or any(c.kind == "node" for c in kid.children)
             # A heading carries its own level and a table caption's children
             # are table structure, so neither is hierarchy needing a list.
-            exempt = "$heading" in keywords_of(kid) or table_header(kid) is not None
+            exempt = "$heading" in keywords_of(kid) or table_of(kid) is not None
             kid_as_item = as_item or (forced and not exempt)
             walk(kid, kid_as_item, child_indent, child_bullet, child_checkbox, quote)
 

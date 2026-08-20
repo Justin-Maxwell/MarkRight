@@ -1,10 +1,10 @@
 """Feed the linter a deliberately broken document, one defect per line."""
 
-from markright import CR, EM, EN, SOH, US
+from markright import CR, EM, EN, SOH, US, VERSION
 from lint import lint
 
 BROKEN = "\n".join([
-    SOH + "MarkRight" + US + "0.1" + US + "boxdraw" + US + CR,
+    SOH + "MarkRight" + US + VERSION + US + "boxdraw" + US + CR,
     "┋" + EM + "━" + EN + "Root node",
     "┊" + EM + "┄" + EN + "Metadata with nothing to annotate",
     "┋┋" + EM + "━" + EN + "Child with a ⸢broken bracket",
@@ -17,6 +17,7 @@ BROKEN = "\n".join([
     "┊┊┊" + EM + "┄" + EN + "⸈² https://example.com/never-used",
     "┋ ━ Plain spaces instead of EM and EN",
     "┋┋" + EM + "━" + EN,
+    "┋┋" + EM + "┅" + EN + "Blank marker carrying text anyway",
 ])
 
 if __name__ == "__main__":

@@ -16,6 +16,7 @@ from markright import (
     EM,
     EN,
     KIND_OF_MARKER,
+    MARK_BLANK,
     META_FORMS,
     RAIL_CONTENT,
     RAIL_OTHER,
@@ -34,10 +35,6 @@ KEYWORDS = {
     "$blockquote", "$blockcode", "$collapsible", "$collapsed", "$centered",
     "$definition", "$table", "$center", "$right", "$styleclass",
 }
-
-# Structural nodes carry no text of their own: a table's column-title node, and
-# each of its row nodes. Flagging them as empty would be noise.
-STRUCTURAL = {"$table"}
 
 
 @dataclass
@@ -92,12 +89,16 @@ def lint_lines(doc: Document) -> list[Finding]:
         if raw[gap_start:i] != EM:
             found.append(Finding("MR006", line, "info", "separator after the rail run is not EM"))
 
-        kind = KIND_OF_MARKER[raw[i]]
+        marker = raw[i]
+        kind = KIND_OF_MARKER[marker]
         i += 1
         gap_start = i
         if i < len(raw) and raw[i] in SEPARATORS:
             i += 1
-        if raw[gap_start:i] != EN:
+        text = raw[i:]
+        blank = marker == MARK_BLANK and not text
+        # A ┅ line stops at the marker, so there is no separator to judge.
+        if not blank and raw[gap_start:i] != EN:
             found.append(Finding("MR006", line, "info", "separator after the marker is not EN"))
 
         heavy = rails[0] == RAIL_CONTENT
@@ -108,8 +109,24 @@ def lint_lines(doc: Document) -> list[Finding]:
                     f"a {'heavy' if heavy else 'light'} rail cannot carry the {kind} marker",
                 )
             )
-        if not raw[i:].strip():
-            found.append(Finding("MR008", line, "warn", f"{kind} line has no text"))
+        if marker == MARK_BLANK and text:
+            found.append(
+                Finding("MR021", line, "warn",
+                        "┅ carries text, which is what ━ is for; the text is kept "
+                        "and the blank marker dropped")
+            )
+        elif not blank and not text.strip():
+            # A content node has ┅ available to say the emptiness was meant, so
+            # a bare ━ with nothing after it is a defect rather than a question.
+            # No other line type has that spelling, so none is held to it.
+            content = kind == "node"
+            found.append(
+                Finding(
+                    "MR008", line, "error" if content else "warn",
+                    f"{kind} line has no text"
+                    + ("; write ┅ where the emptiness is deliberate" if content else ""),
+                )
+            )
 
     return found
 
@@ -198,34 +215,46 @@ def keywords_on(node: Node) -> set[str]:
     }
 
 
-def lint_tables(doc: Document) -> tuple[list[Finding], set[int]]:
-    """Table findings, and the lines whose emptiness is structural.
+def table_on(node: Node) -> str | None:
+    """A node's $table declaration: "" for an ordinary table, "headerless" for
+    one declaring no column titles, None where this is not a table."""
+    for child in node.children:
+        if child.kind == "metanode" and child.form == "internal":
+            keyword, _, value = child.text[1:].strip().partition("=")
+            if keyword == "$table":
+                return value
+    return None
 
-    A table's column-title node and its row nodes carry no text by design, so
-    the empty-line rule has to know about them or it reports noise on every
-    table in the document.
+
+def lint_tables(doc: Document) -> list[Finding]:
+    """Table findings.
+
+    Nothing here suppresses the empty-line rule, and nothing has to infer what a
+    blank meant. A cell empty on purpose says so with ┅, and a table with no
+    column titles says so on its container — so no emptiness anywhere in a table
+    carries structural weight, and MR008 applies to all of it unconditionally.
     """
     found: list[Finding] = []
-    quiet: set[int] = set()
 
     def walk(node: Node) -> None:
-        kids = [c for c in node.children if c.kind == "node"]
-        if kids and "$table" in keywords_on(kids[0]):
-            header, rows = kids[0], kids[1:]
-            # The leftmost cell is the row itself, and the leftmost column title
-            # is the $table node, so each counts one more than its children.
-            further = [c for c in header.children if c.kind == "node"]
-            columns = 0 if not (header.text or further) else 1 + len(further)
-            quiet.add(header.line)
-            if node.text == "table title":
+        declared = table_on(node)
+        if declared is not None:
+            kids = [c for c in node.children if c.kind == "node"]
+            # The column titles are the first child; everything after is a row.
+            headerless = declared == "headerless" or not kids
+            header = None if headerless else kids[0]
+            rows = kids if header is None else kids[1:]
+            # The leftmost cell is the row itself, so a width counts one more
+            # than the children hanging off it.
+            columns = (
+                0 if header is None
+                else 1 + len([c for c in header.children if c.kind == "node"])
+            )
+            if headerless:
                 found.append(
-                    Finding("MR020", node.line, "info",
-                            "table title is the placeholder; it is not drawn")
-                )
-            if not columns:
-                found.append(
-                    Finding("MR018", header.line, "info",
-                            "table has no column titles; GFM has no headerless form")
+                    Finding("MR018", node.line, "info",
+                            "table declares no column titles; GFM has no "
+                            "headerless form, so the trip out adds an empty row")
                 )
             for row in rows:
                 width = 1 + len([c for c in row.children if c.kind == "node"])
@@ -240,16 +269,14 @@ def lint_tables(doc: Document) -> tuple[list[Finding], set[int]]:
 
     for root in doc.roots:
         walk(root)
-    return found, quiet
+    return found
 
 
 def lint(source: str) -> list[Finding]:
     doc = parse(source)
-    table_findings, quiet = lint_tables(doc)
-    findings = [
-        f for f in lint_lines(doc) + lint_tree(doc)
-        if not (f.code == "MR008" and f.line in quiet)
-    ] + table_findings
+    findings = lint_lines(doc) + lint_tree(doc) + lint_tables(doc)
+    # Nothing to filter. Every empty content node in a well-formed document is
+    # now written ┅, including a table's, so MR008 has no exception to carve.
     return sorted(findings, key=lambda f: (f.line, f.code))
 
 

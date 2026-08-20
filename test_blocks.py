@@ -4,6 +4,8 @@ import pytest
 
 from examples import build
 from from_markdown import transpile as md_to_mr
+from lint import lint
+from markright import MARK_BLANK
 from to_markdown import transpile as mr_to_md
 
 EXACT = {
@@ -59,6 +61,16 @@ EXACT = {
         (3, "metanode", "⸋ $checkbox-list"),
         (3, "node", "Child task"),
         (4, "metanode", "⸋ $checked"),
+    ],
+    # An item the author opened and left empty. Markdown has a spelling for this
+    # one — a bare bullet — so it survives the trip out and back.
+    "blank_item_in_a_list": [
+        (1, "node", "Notes"),
+        (2, "metanode", "⸋ $heading"),
+        (2, "metanode", "⸋ $unordered-list"),
+        (2, "node", "a"),
+        (2, "blank", ""),
+        (2, "node", "c"),
     ],
     "blockquote_single_paragraph": [
         (1, "node", "Notes"),
@@ -138,3 +150,60 @@ def test_blockquote_marker_survives_a_blank_line():
     ])
     markdown, _ = mr_to_md(source)
     assert "\n>\n" in markdown
+
+
+EMPTY_FROM_MARKDOWN = {
+    "list item":     "- a\n-\n- c\n",
+    "ordered item":  "1. a\n2.\n",
+    "checkbox":      "- [ ] a\n- [ ]\n",
+    "heading":       "#\n\ntext\n",
+    "code fence":    "```\n\n```\n",
+    "fence opening on a blank line": "```\n\nfoo\n```\n",
+    "html summary":  "<details><summary></summary>body</details>\n",
+    "html cell":     "<table><tr><td>a</td><td></td></tr></table>\n",
+}
+# Raw <ul> is not a construct the HTML path reads at all — a non-empty one
+# produces an empty document too — so it has no empty case to mark.
+
+
+@pytest.mark.parametrize("name", sorted(EMPTY_FROM_MARKDOWN))
+def test_an_empty_block_the_author_wrote_is_marked_blank(name):
+    """Widened past tables. Every construct that can arrive empty from Markdown
+    is written ┅, so nothing downstream has to tell a written blank from a lost
+    one. The builder's own scaffolding is constructed directly rather than
+    through attach(), which is what keeps it out of this."""
+    source = md_to_mr(EMPTY_FROM_MARKDOWN[name])
+    assert MARK_BLANK in source
+    assert not [f for f in lint(source) if f.code == "MR008"]
+
+
+def test_an_unmarked_empty_content_node_is_an_error():
+    """The point of widening: ┅ exists, so a bare ━ with nothing after it is a
+    defect the linter fails on rather than a question it raises. `cli.py lint`
+    exits non-zero on an error without needing --strict."""
+    empty = [f for f in lint(build([(1, "node", "Notes"), (2, "node", "")]))
+             if f.code == "MR008"]
+    assert [f.severity for f in empty] == ["error"]
+    assert MARK_BLANK in empty[0].message
+
+
+@pytest.mark.parametrize("kind", ["metanode", "soft", "hard"])
+def test_only_content_nodes_are_held_to_it(kind):
+    """Nothing else has a blank spelling — ┈ is held in reserve rather than
+    spent on a metanode, and neither break marker has a variant — so an empty
+    one stays a warning rather than a defect its author cannot fix."""
+    empty = [f for f in lint(build([(1, "node", "Notes"), (2, kind, "")]))
+             if f.code == "MR008"]
+    assert [f.severity for f in empty] == ["warn"]
+
+
+def test_a_blank_list_item_survives_where_markdown_can_hold_one():
+    """A bare bullet is Markdown's spelling of an empty block, and ┅ round-trips
+    through it byte for byte. Markdown has no spelling for an empty paragraph,
+    so a blank node outside a list is still lost on the way out — as it was
+    before ┅, which changed the MarkRight side of that and not the Markdown."""
+    source = build(EXACT["blank_item_in_a_list"])
+    markdown, warnings = mr_to_md(source)
+    assert markdown.splitlines() == ["# Notes", "", "- a", "- ", "- c"]
+    assert not warnings
+    assert md_to_mr(markdown) == source
