@@ -169,7 +169,19 @@ pre { margin: 0; white-space: pre-wrap; word-break: break-word;
    copy of soft-wrapped text comes back byte-identical, and the parser splits
    on real newlines — so this is legibility, not corruption. The pane scrolls
    rather than wrapping. */
-pre.source { white-space: pre; word-break: normal; overflow-x: auto; }
+/* The MarkRight pane is proportional; the Markdown pane beside it stays
+   monospace, because a pipe table needs the column alignment.
+
+   Monospace gives every character the same advance — that is what the word
+   means — so EM and EN collapse into one width and the stepped line prefix
+   cannot be seen at all. Rendering MarkRight in it makes the one view built to
+   show the format hide the part of it that is typographic.
+
+   DejaVu Sans is named first because it carries Box Drawing and Supplemental
+   Punctuation in a single proportional face, which is what stops the rail
+   being cherry-picked across fonts at mismatched sizes. */
+pre.source { white-space: pre; word-break: normal; overflow-x: auto;
+             font-family: "DejaVu Sans", "Noto Sans", system-ui, sans-serif; }
 .rendered { background: var(--bg); overflow-x: auto; }
 .rendered :first-child { margin-top: 0; }
 .rendered :last-child { margin-bottom: 0; }

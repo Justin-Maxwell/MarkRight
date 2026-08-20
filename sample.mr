@@ -1,0 +1,29 @@
+␁MarkRight␟0.2␟boxdraw␟␍
+┋ ━ MarkRight sample
+┊┊ ┄ ⸋ $heading
+┊┊ ┄ ⸆ Every construct the format has, in one document.
+┋┋ ━ Inline formats
+┊┊┊ ┄ ⸋ $heading
+┋┋┋ ━ ⸢Bold⸣, ⹙italic⹚, ⹛underline⹜ and ⸤highlight⸥.
+┋┋┋ ━ Also ⸡struck⸠, ⸦code⸧, x⁽2⁾ and H₍2₎O.
+┋┋┋ ━ A ⸌spoiler⸍ hides until you ask for it.
+┋┋┋ ━ See ⸉the repository⸈¹⸊ for the glyph table.
+┊┊┊┊ ┄ ⸈¹ https://github.com/Justin-Maxwell/MarkRight
+┋┋ ━ Structure
+┊┊┊ ┄ ⸋ $heading
+┋┋┋ ━ Depth is the rail glyph count.
+┊┊┊ ╰ A soft break wraps for convenience.
+┊┊┊ └ A hard break is deliberate.
+┊┊┊┊ ┄ ⸲ both attach to the line above them
+┋┋┋ ━ Ingredients
+┊┊┊┊ ┄ ⸋ $unordered-list
+┋┋┋┋ ━ Flour
+┋┋┋┋ ━ Water
+┋┋ ━ Runtime support
+┊┊┊ ┄ ⸋ $table
+┋┋┋ ━ Platform
+┋┋┋┋ ━ Status
+┋┋┋ ━ Linux
+┋┋┋┋ ━ ⸤supported⸥
+┋┋┋ ━ Windows
+┋┋┋┋ ┅
