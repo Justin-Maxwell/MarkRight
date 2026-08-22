@@ -13,6 +13,12 @@ mistune>=3.0
 marko>=2.0
 markdown>=3.0
 
+# lsp_server.py only: the JSON-RPC and LSP type plumbing for the language
+# server. The feature layer it serves, lsp_features.py, imports nothing from it,
+# so the editor features stay testable — and the language stays usable — without
+# this installed.
+pygls>=2.0
+
 # preview.py only: renders task lists as checkboxes rather than literal [x],
 # so correct output is not shown as though it were wrong.
 mdit-py-plugins>=0.4

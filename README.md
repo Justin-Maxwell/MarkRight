@@ -55,6 +55,31 @@ canonicalise, and only a second one changing something again is a defect.
 | `python3 lint.py FILE` | lint a MarkRight document |
 | `python3 renderers.py 'TEXT'` | render one Markdown string through every implementation installed |
 | `python3 separator_probe.py` | regenerate the delimiter-separator probe document |
+| `python3 lsp_server.py` | the language server, speaking LSP over stdin and stdout |
+
+## Editing MarkRight
+
+`lsp_server.py` is a language server, so the editor support targets no editor.
+The parser, the linter and the transpiler are already Python; writing them again
+in TypeScript for VS Code and again in Lua for Neovim would put the language's
+meaning in three places free to disagree. One server over stdio gives every
+editor the same answers.
+
+| | |
+|---|---|
+| diagnostics | everything `lint.py` reports, republished on every keystroke |
+| document symbols | the outline, which is the node tree — no heading levels to infer nesting from |
+| folding ranges | every node that has a subtree |
+
+Point any LSP client at `python3 lsp_server.py`. The features themselves live in
+`lsp_features.py`, which imports no protocol library and returns plain
+dataclasses, so what a fold or an outline entry *means* is a unit test rather
+than a session with an editor attached.
+
+Wrapping behaviour — where a soft-wrapped line restarts, how long a line may run
+— is deliberately not here. LSP has no concept of how a client wraps a line, and
+each editor exposes it through its own settings, so it belongs in a thin
+per-editor shim rather than in the server.
 
 Hypothesis example counts come from profiles in `conftest.py`:
 
