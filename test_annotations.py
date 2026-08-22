@@ -68,6 +68,21 @@ CASES = {
 }
 
 
+def visible_text(element):
+    """The text a reader would see, walking the parse tree.
+
+    ElementTree hands comments back as elements whose tag is a function rather
+    than a string, and ``itertext`` yields their contents like any other text —
+    so a comment would count as visible unless they are skipped explicitly. The
+    tail belongs to the parent either way, so it always counts.
+    """
+    for node in element.iter():
+        if isinstance(node.tag, str) and node.text:
+            yield node.text
+        if node is not element and node.tail:
+            yield node.tail
+
+
 @pytest.mark.parametrize("options", [Options(), SUPPRESSED], ids=["shown", "suppressed"])
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_roundtrips(name, options):
@@ -87,7 +102,7 @@ def test_a_description_is_visible_and_a_comment_is_not():
     markdown, _ = mr_to_md(build(CASES["both_on_one_node"]))
     document = html5lib.parse(RENDERERS["markdown-it-py"](markdown),
                               namespaceHTMLElements=False)
-    visible = "".join(document.find("body").itertext())
+    visible = "".join(visible_text(document.find("body")))
     assert "A small gadget" in visible
     assert "and a note about it" not in visible
 
