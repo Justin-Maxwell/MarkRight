@@ -11,7 +11,7 @@ out, and back. Every decision about what a construct *means* is in that module,
 which imports nothing from this one.
 
 The features are the ones that are genuinely editor-agnostic — diagnostics, an
-outline, folding. The line-start and line-length behaviours that shape soft
+outline, folding, highlighting and hover. The line-start and line-length behaviours that shape soft
 wrapping are editor-specific by nature: LSP has no concept of how a client wraps
 a line, and each editor exposes it through its own settings rather than through
 the protocol. Those belong in thin per-editor shims, once there is an editor.
@@ -101,6 +101,53 @@ def folding_range(params: types.FoldingRangeParams) -> list[types.FoldingRange]:
         types.FoldingRange(start_line=fold.start_line, end_line=fold.end_line)
         for fold in features.folding(_source(params.text_document.uri))
     ]
+
+
+LEGEND = types.SemanticTokensLegend(
+    token_types=features.TOKEN_TYPES, token_modifiers=[]
+)
+
+
+@SERVER.feature(types.TEXT_DOCUMENT_SEMANTIC_TOKENS_FULL, LEGEND)
+def semantic_tokens(params: types.SemanticTokensParams) -> types.SemanticTokens:
+    """Highlighting, delta-encoded the way the protocol asks for it.
+
+    Five integers per token, each line and column stated as a difference from
+    the token before rather than absolutely — a wire format built for documents
+    with far more tokens than a hand-written one has. ``lsp_features`` produces
+    them absolute, because that is what is readable and testable, and the
+    encoding happens here where the rest of the protocol lives.
+    """
+    data: list[int] = []
+    previous_line = previous_start = 0
+    for token in features.tokens(_source(params.text_document.uri)):
+        same_line = token.line == previous_line
+        data.extend([
+            token.line - previous_line,
+            token.start - previous_start if same_line else token.start,
+            token.length,
+            token.type,
+            0,                                  # no modifiers in the legend
+        ])
+        previous_line, previous_start = token.line, token.start
+    return types.SemanticTokens(data=data)
+
+
+@SERVER.feature(types.TEXT_DOCUMENT_HOVER)
+def hover(params: types.HoverParams) -> types.Hover | None:
+    found = features.hover(
+        _source(params.text_document.uri),
+        params.position.line,
+        params.position.character,
+    )
+    if found is None:
+        return None
+    return types.Hover(
+        contents=types.MarkupContent(
+            kind=types.MarkupKind.Markdown, value=found.contents
+        ),
+        range=_range(found.range),
+    )
 
 
 def main() -> None:

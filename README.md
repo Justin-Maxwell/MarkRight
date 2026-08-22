@@ -38,7 +38,7 @@ python3 cli.py convert notes.mr -o notes.md
 |---|---|
 | `cli.py convert FILE` | transpile to the other language. `-o` writes a file, `-` reads stdin |
 | `cli.py convert FILE --to md` | force the target. Naming the language it already is means normalise: across and back |
-| `cli.py lint FILE...` | report on a document. `--severity` raises the floor, `--strict` fails on anything reported, `--markdown-hazards` adds what the writer escapes |
+| `cli.py lint FILE...` | report on a document, `line:column` and what it is about. `--severity` raises the floor, `--strict` fails on anything reported, `--markdown-hazards` adds what the writer escapes |
 | `cli.py check FILE` | round-trip it twice and diff what changed |
 
 A converted document goes to stdout and its warnings to stderr, so a redirect
@@ -70,6 +70,20 @@ editor the same answers.
 | diagnostics | everything `lint.py` reports, republished on every keystroke |
 | document symbols | the outline, which is the node tree — no heading levels to infer nesting from |
 | folding ranges | every node that has a subtree |
+| semantic tokens | highlighting from the parser, not from a grammar |
+| hover | what the glyph under the cursor is |
+
+Highlighting is the feature that most repays serving no editor. The alternative
+is a TextMate grammar for VS Code and a Tree-sitter grammar for Neovim, each a
+second, regex-shaped approximation of a language whose real definition is a few
+modules away — and each free to disagree with it, and with the other, about
+exactly the crossing spans and escape runs that are hardest to get right. Here
+the highlighter and the transpiler read the same tables and the same scan, and
+`test_lsp_features.py` asserts they still agree about what a span is.
+
+Hover earns its place in a language written in glyphs. Every other markup has a
+name a reader can say and search for; `⸆` and `┅` have to be looked up, and not
+having to open a second window to do it is most of what a language server is for.
 
 Point any LSP client at `python3 lsp_server.py`. The features themselves live in
 `lsp_features.py`, which imports no protocol library and returns plain

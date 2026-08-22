@@ -154,6 +154,77 @@ class Text:
     escaped: frozenset[int] = frozenset()
 
 
+def scan(raw: str) -> tuple[list[str], list[bool], list[int]]:
+    """Resolve escapes, keeping each surviving character's place in the source.
+
+    Returns the characters, whether each one arrived escaped and so is a literal,
+    and where each one came from in ``raw``. That third list is what lets a
+    caller point back at the source — a highlighter colouring a delimiter has to
+    know which character on screen it is, and resolving an escape has by then
+    moved every later index.
+
+    One strip per run, never one per pair. A run of N escapes leaves N-1 of them
+    as data and protects the character after it, so ␛␛␛␛* reads as ␛␛␛* — not
+    ␛␛* as pairwise counting would give. Counting linearly means writing N
+    literal escapes takes N+1, rather than doubling.
+    """
+    chars: list[str] = []
+    literal: list[bool] = []
+    origin: list[int] = []
+    i = 0
+    while i < len(raw):
+        if raw[i] == ESCAPE:
+            run = i
+            while run < len(raw) and raw[run] == ESCAPE:
+                run += 1
+            for kept in range(run - i - 1):
+                chars.append(ESCAPE)
+                literal.append(True)
+                origin.append(i + kept)
+            if run < len(raw):
+                chars.append(raw[run])
+                literal.append(True)
+                origin.append(run)
+                run += 1
+            i = run
+        else:
+            chars.append(raw[i])
+            literal.append(False)
+            origin.append(i)
+            i += 1
+    return chars, literal, origin
+
+
+def source_spans(raw: str) -> list[Span]:
+    """The inline spans of a line, indexed into the line itself.
+
+    ``parse_inline`` indexes its spans into ``Text.plain``, which is the right
+    answer for a renderer and the wrong one for anything looking at the source:
+    plain has the delimiters removed and the escapes resolved, so an offset into
+    it is not an offset into what the author typed. A highlighter needs the
+    latter, and no map between them survives ``parse_inline``.
+
+    So the pairing is done once more over the same scan, and each span covers the
+    whole construct — opening delimiter through closing delimiter inclusive —
+    because those glyphs are part of what gets coloured.
+    """
+    chars, literal, origin = scan(raw)
+
+    open_stacks: dict[str, list[int]] = {}
+    spans: list[Span] = []
+    for pos, ch in enumerate(chars):
+        if literal[pos]:
+            continue
+        if ch in CLOSERS and open_stacks.get(CLOSERS[ch]):
+            start = open_stacks[CLOSERS[ch]].pop()
+            spans.append(Span(CLOSERS[ch], origin[start], origin[pos] + 1))
+        elif ch in OPENERS:
+            open_stacks.setdefault(OPENERS[ch], []).append(pos)
+
+    spans.sort(key=lambda s: (s.start, -s.end))
+    return spans
+
+
 def parse_inline(raw: str) -> Text:
     """Node text to plain text plus spans.
 
@@ -164,28 +235,7 @@ def parse_inline(raw: str) -> Text:
     An unpaired bracket stays in the text as a literal, per the error-tolerant
     parsing rule — there is no such thing as a malformed line.
     """
-    # One strip per run, never one per pair. A run of N escapes leaves N-1 of
-    # them as data and protects the character after it, so ␛␛␛␛* reads as
-    # ␛␛␛* — not ␛␛* as pairwise counting would give. Counting linearly means
-    # writing N literal escapes takes N+1, rather than doubling.
-    chars, literal, i = [], [], 0
-    while i < len(raw):
-        if raw[i] == ESCAPE:
-            run = i
-            while run < len(raw) and raw[run] == ESCAPE:
-                run += 1
-            for _ in range(run - i - 1):
-                chars.append(ESCAPE)
-                literal.append(True)
-            if run < len(raw):
-                chars.append(raw[run])
-                literal.append(True)
-                run += 1
-            i = run
-        else:
-            chars.append(raw[i])
-            literal.append(False)
-            i += 1
+    chars, literal, _ = scan(raw)
 
     open_stacks: dict[str, list[int]] = {}
     pairs, consumed = [], set()
@@ -235,6 +285,33 @@ def parse_header(line: str) -> Header | None:
     body = line[len(SOH + "MarkRight" + US):].removesuffix(CR)
     parts = body.split(US)
     return Header(*(parts + ["", ""])[:3])
+
+
+def prefix_length(line: str) -> int:
+    """How much of a line is rail, separators and marker, before the text begins.
+
+    The same scan as ``parse_line`` without its reporting, for the callers that
+    want to point at a node's own words rather than at the rail carrying them —
+    the linter placing a column, an editor placing an underline or a highlight.
+
+    Zero where there is no well-formed prefix to skip, which is the honest answer
+    for a line that is not MarkRight: a caller that guessed a length would put a
+    column inside the text. Whether that line is a defect is the linter's
+    business, not this function's.
+    """
+    i = 0
+    while i < len(line) and line[i] in (RAIL_CONTENT, RAIL_OTHER):
+        i += 1
+    if i == 0:
+        return 0
+    if i < len(line) and line[i] in SEPARATORS:
+        i += 1
+    if i >= len(line) or line[i] not in KIND_OF_MARKER:
+        return 0
+    i += 1
+    if i < len(line) and line[i] in SEPARATORS:
+        i += 1
+    return i
 
 
 def parse_line(line: str, lineno: int, warnings: list) -> tuple[int, str, str, bool] | None:

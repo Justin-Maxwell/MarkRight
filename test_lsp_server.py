@@ -116,3 +116,62 @@ def test_an_edit_republishes_diagnostics():
         "contentChanges": [{"text": "┋ ━ Orphan"}]}}
     found = diagnostics(converse(build(TREE), edit))
     assert [d["code"] for d in found] == ["MR001"]
+
+
+def ask_at(method: str, line: int, character: int, request_id: int = 2) -> dict:
+    return {"jsonrpc": "2.0", "id": request_id, "method": method, "params": {
+        "textDocument": {"uri": "file:///t.mr"},
+        "position": {"line": line, "character": character}}}
+
+
+def test_semantic_tokens_come_back_delta_encoded():
+    """Five integers per token, each position stated as a difference from the
+    one before. Decoding them here is the only way to know the encoder is right."""
+    text = build(TREE)
+    data = result(converse(text, ask("textDocument/semanticTokens/full")))["data"]
+    assert data and len(data) % 5 == 0
+
+    line = start = 0
+    decoded = []
+    for i in range(0, len(data), 5):
+        delta_line, delta_start, length, kind, _ = data[i:i + 5]
+        line += delta_line
+        start = delta_start if delta_line else start + delta_start
+        assert length > 0
+        decoded.append((line, start, length, kind))
+
+    # Absolute again, it has to match what the feature layer produced directly.
+    import lsp_features
+    assert decoded == [(t.line, t.start, t.length, t.type)
+                       for t in lsp_features.tokens(text)]
+
+
+def test_tokens_never_overlap_once_decoded():
+    """The protocol requires it, and MarkRight's crossing spans are exactly what
+    would break it if painting were not doing its job."""
+    text = build(TREE[:1] + [(1, "node", "⸤a ⹙b⸥ c⹚")])
+    data = result(converse(text, ask("textDocument/semanticTokens/full")))["data"]
+    line = start = end = 0
+    for i in range(0, len(data), 5):
+        delta_line, delta_start, length, _, _ = data[i:i + 5]
+        if delta_line:
+            line, start, end = line + delta_line, delta_start, 0
+        else:
+            start += delta_start
+        assert start >= end
+        end = start + length
+
+
+def test_hovering_a_sigil_answers_with_markdown():
+    text = build(TREE)
+    raw = text.split("\n")[2]
+    found = result(converse(text, ask_at("textDocument/hover", 2, raw.index("⸋"))))
+    assert found["contents"]["kind"] == "markdown"
+    assert "Internal attribute" in found["contents"]["value"]
+    assert found["range"]["start"]["line"] == 2
+
+
+def test_hovering_nothing_in_particular_answers_null():
+    text = build(TREE)
+    raw = text.split("\n")[1]
+    assert result(converse(text, ask_at("textDocument/hover", 1, raw.index("Release")))) is None
