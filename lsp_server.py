@@ -23,6 +23,7 @@ from lsprotocol import types
 
 from pygls.lsp.server import LanguageServer
 
+import lsp_edits as edits
 import lsp_features as features
 
 SERVER = LanguageServer("markright", "0.1.0")
@@ -101,6 +102,165 @@ def folding_range(params: types.FoldingRangeParams) -> list[types.FoldingRange]:
         types.FoldingRange(start_line=fold.start_line, end_line=fold.end_line)
         for fold in features.folding(_source(params.text_document.uri))
     ]
+
+
+# --- assistive editing -------------------------------------------------------
+
+
+def _convert(source: str, found: list[edits.Edit]) -> list[types.TextEdit]:
+    """Edit dataclasses to protocol edits, converting columns to UTF-16.
+
+    The same conversion ``lsp_features`` does for a diagnostic, and for the same
+    reason: every glyph MarkRight is built from is outside ASCII.
+    """
+    lines = source.split("\n")
+
+    def column(number: int, at: int) -> int:
+        raw = lines[number - 1] if 0 < number <= len(lines) else ""
+        return features.utf16_len(raw[:at - 1])
+
+    return [
+        types.TextEdit(
+            range=types.Range(
+                start=types.Position(line=edit.line - 1,
+                                     character=column(edit.line, edit.start)),
+                end=types.Position(line=edit.end_line - 1,
+                                   character=column(edit.end_line, edit.end)),
+            ),
+            new_text=edit.text,
+        )
+        for edit in found
+    ]
+
+
+@SERVER.feature(
+    types.TEXT_DOCUMENT_ON_TYPE_FORMATTING,
+    types.DocumentOnTypeFormattingOptions(first_trigger_character="\n"),
+)
+def on_type_formatting(
+    params: types.DocumentOnTypeFormattingParams,
+) -> list[types.TextEdit]:
+    """Pressing Enter opens the next line already railed.
+
+    The one automation without which the language cannot be typed at all: every
+    line begins with glyphs that are not on a keyboard, so a new line that
+    arrives empty is a new line the writer cannot start.
+    """
+    source = _source(params.text_document.uri)
+    return _convert(source, edits.continue_line(source, params.position.line + 1))
+
+
+@SERVER.feature(
+    types.TEXT_DOCUMENT_COMPLETION,
+    types.CompletionOptions(trigger_characters=[edits.TRIGGER, "$"]),
+)
+def completion(params: types.CompletionParams) -> types.CompletionList:
+    source = _source(params.text_document.uri)
+    offered = edits.completions(
+        source, params.position.line + 1, params.position.character
+    )
+    return types.CompletionList(is_incomplete=False, items=[
+        types.CompletionItem(
+            label=item.label,
+            detail=item.detail,
+            documentation=item.documentation or None,
+            insert_text=item.insert,
+            insert_text_format=types.InsertTextFormat.Snippet,
+            kind=types.CompletionItemKind.Snippet,
+            # The trigger is typed and then replaced, so it does not survive as
+            # a stray backslash in the text.
+            filter_text=edits.TRIGGER + item.label,
+        )
+        for item in offered
+    ])
+
+
+@SERVER.feature(types.TEXT_DOCUMENT_CODE_ACTION)
+def code_action(params: types.CodeActionParams) -> list[types.CodeAction]:
+    """Quick fixes for the findings on the lines the cursor covers."""
+    uri = params.text_document.uri
+    source = _source(uri)
+    seen, actions = set(), []
+    for line in range(params.range.start.line + 1, params.range.end.line + 2):
+        for fix in edits.fixes(source, line):
+            if (fix.title, line) in seen:
+                continue
+            seen.add((fix.title, line))
+            actions.append(types.CodeAction(
+                title=fix.title,
+                kind=types.CodeActionKind.QuickFix,
+                diagnostics=None,
+                edit=types.WorkspaceEdit(
+                    changes={uri: _convert(source, list(fix.edits))}
+                ),
+            ))
+    return actions
+
+
+@SERVER.feature(types.TEXT_DOCUMENT_FORMATTING)
+def formatting(params: types.DocumentFormattingParams) -> list[types.TextEdit]:
+    """Canonicalise separators and rail weights, and nothing else.
+
+    Safe to run on save precisely because it never touches text. Wrapping is a
+    separate command rather than part of this: re-flowing prose is a change to
+    the document a writer should ask for, not one that happens while they save.
+    """
+    source = _source(params.text_document.uri)
+    return _convert(source, edits.canonicalise(source))
+
+
+COMMANDS = {
+    "markright.surround": "Surround the selection with a delimiter pair",
+    "markright.reindent": "Move the selected lines in or out one level",
+    "markright.rewrap": "Re-flow node text across ╰ continuations",
+    "markright.addReference": "Turn the selection into a link and stub its expansion",
+    "markright.addCodeBlock": "Declare the node a fenced code block",
+}
+
+
+@SERVER.command("markright.surround")
+def command_surround(uri: str, line: int, start: int, end: int, kind: str) -> None:
+    source = _source(uri)
+    raw = source.split("\n")[line - 1]
+    _edit(uri, source, [edits.Edit(line, start, line, end,
+                                   edits.surround(raw[start - 1:end - 1], kind))])
+
+
+@SERVER.command("markright.reindent")
+def command_reindent(uri: str, first: int, last: int, by: int) -> None:
+    source = _source(uri)
+    _edit(uri, source, edits.reindent(source, first, last, by))
+
+
+@SERVER.command("markright.rewrap")
+def command_rewrap(uri: str, width: int) -> None:
+    source = _source(uri)
+    _edit(uri, source, edits.rewrap(source, width))
+
+
+@SERVER.command("markright.addReference")
+def command_add_reference(uri: str, line: int, start: int, end: int) -> None:
+    source = _source(uri)
+    _edit(uri, source, edits.add_reference(source, line, start, end))
+
+
+@SERVER.command("markright.addCodeBlock")
+def command_add_code_block(uri: str, line: int) -> None:
+    source = _source(uri)
+    _edit(uri, source, edits.add_code_block(source, line))
+
+
+def _edit(uri: str, source: str, found: list[edits.Edit]) -> None:
+    """Push an edit back to the client, which is how a command changes a document.
+
+    A command returns no text of its own — it asks the editor to apply a change,
+    so the edit lands in the undo history as one step the writer can take back.
+    """
+    if not found:
+        return
+    SERVER.workspace_apply_edit(types.ApplyWorkspaceEditParams(
+        edit=types.WorkspaceEdit(changes={uri: _convert(source, found)})
+    ))
 
 
 LEGEND = types.SemanticTokensLegend(

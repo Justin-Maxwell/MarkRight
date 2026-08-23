@@ -1,0 +1,81 @@
+{
+  "name": "markright",
+  "displayName": "MarkRight",
+  "description": "Editing support for MarkRight, over the language server in this repository.",
+  "version": "0.1.0",
+  "publisher": "markright",
+  "license": "MIT",
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Programming Languages"],
+  "main": "./out/extension.js",
+  "activationEvents": ["onLanguage:markright"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "markright",
+        "aliases": ["MarkRight"],
+        "extensions": [".mr", ".markright"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "configuration": {
+      "title": "MarkRight",
+      "properties": {
+        "markright.server.python": {
+          "type": "string",
+          "default": "python3",
+          "description": "Interpreter used to run lsp_server.py."
+        },
+        "markright.server.path": {
+          "type": "string",
+          "default": "",
+          "description": "Path to lsp_server.py. Defaults to the repository root beside this extension."
+        },
+        "markright.wrapColumn": {
+          "type": "number",
+          "default": 80,
+          "description": "Column that MarkRight: Re-wrap folds node text at, using soft continuations."
+        }
+      }
+    },
+    "configurationDefaults": {
+      "[markright]": {
+        "editor.wordWrap": "bounded",
+        "editor.wordWrapColumn": 100,
+        "editor.wrappingIndent": "indent",
+        "editor.formatOnType": true,
+        "editor.renderWhitespace": "none",
+        "editor.unicodeHighlight.ambiguousCharacters": false,
+        "editor.unicodeHighlight.invisibleCharacters": false,
+        "editor.autoClosingBrackets": "never",
+        "files.trimTrailingWhitespace": false
+      }
+    },
+    "commands": [
+      { "command": "markright.bold", "title": "MarkRight: Bold" },
+      { "command": "markright.italic", "title": "MarkRight: Italic" },
+      { "command": "markright.underline", "title": "MarkRight: Underline" },
+      { "command": "markright.highlight", "title": "MarkRight: Highlight" },
+      { "command": "markright.indent", "title": "MarkRight: Indent" },
+      { "command": "markright.outdent", "title": "MarkRight: Outdent" },
+      { "command": "markright.rewrap", "title": "MarkRight: Re-wrap" },
+      { "command": "markright.addReference", "title": "MarkRight: Add reference" },
+      { "command": "markright.addCodeBlock", "title": "MarkRight: Make a code block" }
+    ],
+    "keybindings": [
+      { "command": "markright.bold", "key": "ctrl+b", "mac": "cmd+b", "when": "editorTextFocus && editorLangId == markright" },
+      { "command": "markright.italic", "key": "ctrl+i", "mac": "cmd+i", "when": "editorTextFocus && editorLangId == markright" },
+      { "command": "markright.underline", "key": "ctrl+u", "mac": "cmd+u", "when": "editorTextFocus && editorLangId == markright" },
+      { "command": "markright.highlight", "key": "ctrl+shift+h", "mac": "cmd+shift+h", "when": "editorTextFocus && editorLangId == markright" },
+      { "command": "markright.indent", "key": "tab", "when": "editorTextFocus && !editorHasSelection && !suggestWidgetVisible && editorLangId == markright" },
+      { "command": "markright.outdent", "key": "shift+tab", "when": "editorTextFocus && !suggestWidgetVisible && editorLangId == markright" },
+      { "command": "markright.addReference", "key": "ctrl+shift+l", "mac": "cmd+shift+l", "when": "editorTextFocus && editorLangId == markright" }
+    ]
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./"
+  },
+  "dependencies": { "vscode-languageclient": "^9.0.1" },
+  "devDependencies": { "@types/node": "^20.0.0", "@types/vscode": "^1.85.0", "typescript": "^5.4.0" }
+}

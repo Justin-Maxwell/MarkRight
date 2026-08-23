@@ -175,3 +175,79 @@ def test_hovering_nothing_in_particular_answers_null():
     text = build(TREE)
     raw = text.split("\n")[1]
     assert result(converse(text, ask_at("textDocument/hover", 1, raw.index("Release")))) is None
+
+
+def edits_of(reply: dict) -> list[dict]:
+    return reply["result"] if isinstance(reply.get("result"), list) else []
+
+
+def test_pressing_enter_asks_for_the_next_rail():
+    """Sent as on-type formatting, which is how an editor asks what a newline
+    should become."""
+    text = build(TREE) + "\n"
+    request = {"jsonrpc": "2.0", "id": 2, "method": "textDocument/onTypeFormatting",
+               "params": {"textDocument": {"uri": "file:///t.mr"},
+                          "position": {"line": len(text.split("\n")) - 1, "character": 0},
+                          "ch": "\n", "options": {"tabSize": 4, "insertSpaces": True}}}
+    [edit] = result(converse(text, request))
+    assert edit["newText"].startswith("┋")
+
+
+def test_completion_offers_snippets_with_both_delimiters():
+    text = build(TREE)
+    raw = text.split("\n")[1]
+    request = {"jsonrpc": "2.0", "id": 2, "method": "textDocument/completion",
+               "params": {"textDocument": {"uri": "file:///t.mr"},
+                          "position": {"line": 1, "character": len(raw)},
+                          "context": {"triggerKind": 1}}}
+    items = result(converse(text, request))["items"]
+    bold = next(i for i in items if i["label"] == "bold")
+    assert bold["insertText"] == "⸢$0⸣"
+    assert bold["insertTextFormat"] == 2          # snippet
+
+
+def test_a_quick_fix_comes_back_as_a_workspace_edit():
+    text = "┋ ━ Orphan"                  # no version header
+    request = {"jsonrpc": "2.0", "id": 2, "method": "textDocument/codeAction",
+               "params": {"textDocument": {"uri": "file:///t.mr"},
+                          "range": {"start": {"line": 0, "character": 0},
+                                    "end": {"line": 0, "character": 0}},
+                          "context": {"diagnostics": []}}}
+    actions = result(converse(text, request))
+    titles = [a["title"] for a in actions]
+    assert "Add the version header" in titles
+    fix = next(a for a in actions if a["title"] == "Add the version header")
+    assert fix["kind"] == "quickfix"
+    assert fix["edit"]["changes"]["file:///t.mr"]
+
+
+def test_formatting_canonicalises_the_document():
+    text = build(TREE[:1]) + "\n┊ ━ light rail, heavy marker"
+    request = {"jsonrpc": "2.0", "id": 2, "method": "textDocument/formatting",
+               "params": {"textDocument": {"uri": "file:///t.mr"},
+                          "options": {"tabSize": 4, "insertSpaces": True}}}
+    [edit] = result(converse(text, request))
+    assert edit["newText"].startswith("┋")
+
+
+def test_formatting_a_canonical_document_asks_for_no_edits():
+    request = {"jsonrpc": "2.0", "id": 2, "method": "textDocument/formatting",
+               "params": {"textDocument": {"uri": "file:///t.mr"},
+                          "options": {"tabSize": 4, "insertSpaces": True}}}
+    assert result(converse(build(TREE), request)) == []
+
+
+def test_a_command_pushes_its_edit_back_to_the_client():
+    """A command returns no text of its own — it asks the editor to apply a
+    change, so it lands in the undo history as one step."""
+    text = build(TREE)
+    raw = text.split("\n")[1]
+    start = raw.index("Release") + 1
+    request = {"jsonrpc": "2.0", "id": 2, "method": "workspace/executeCommand",
+               "params": {"command": "markright.surround",
+                          "arguments": ["file:///t.mr", 2, start, start + 7, "bold"]}}
+    replies = converse(text, request)
+    applied = [r for r in replies if r.get("method") == "workspace/applyEdit"]
+    assert applied, "the server never asked the client to apply an edit"
+    [edit] = applied[0]["params"]["edit"]["changes"]["file:///t.mr"]
+    assert edit["newText"] == "⸢Release⸣"

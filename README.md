@@ -85,15 +85,74 @@ Hover earns its place in a language written in glyphs. Every other markup has a
 name a reader can say and search for; `⸆` and `┅` have to be looked up, and not
 having to open a second window to do it is most of what a language server is for.
 
-Point any LSP client at `python3 lsp_server.py`. The features themselves live in
-`lsp_features.py`, which imports no protocol library and returns plain
-dataclasses, so what a fold or an outline entry *means* is a unit test rather
-than a session with an editor attached.
+Point any LSP client at `python3 lsp_server.py`. The features live in
+`lsp_features.py` for reading a document and `lsp_edits.py` for changing one,
+and neither imports a protocol library — so what a fold, an outline entry or a
+quick fix *means* is a unit test rather than a session with an editor attached.
 
-Wrapping behaviour — where a soft-wrapped line restarts, how long a line may run
-— is deliberately not here. LSP has no concept of how a client wraps a line, and
-each editor exposes it through its own settings, so it belongs in a thin
-per-editor shim rather than in the server.
+### Assistance
+
+MarkRight cannot be typed. The rail is Box Drawing, the markers are Box Drawing,
+the separators are EM and EN spaces, and every inline delimiter is a Unicode
+pair. None of it is on a keyboard, so a linter reporting a wrong separator is no
+use to a writer with no way to produce the right one. The assistance is not a
+convenience layer over a usable language — it is what makes the language usable
+by hand.
+
+| | |
+|---|---|
+| Enter | opens the next line already railed, at the same depth. On an empty node it steps out instead, the way Enter leaves a list |
+| completion | `\` for delimiter pairs and sigils, `$` for the keyword vocabulary. ASCII triggers, because that is what a keyboard has |
+| quick fixes | for the mechanical findings — separators, rail weight, `━` against `┅`, a keyword nearly spelled, a link with no expansion |
+| format | canonicalises separators and rail weight, and never touches text |
+| re-wrap | folds node text onto `╰` continuations at a column |
+| commands | surround, indent and outdent, add a reference, make a code block |
+
+Two boundaries are deliberate. **Formatting never changes what a document says**,
+which is what makes it safe on save; re-wrapping is a separate command because
+re-flowing prose is a change a writer should ask for. And **a fix is only offered
+where there is exactly one right answer** — which sigil you meant or what an
+empty node should say stays a diagnostic, because a quick fix that guesses gets
+accepted without being read.
+
+Wrapping is a document operation rather than a display setting because `╰`
+already exists for it. A soft break is convenience wrapping the format
+understands: the text either side is the same node's text, and a round trip
+joins it back. The editor never has to fake a hanging indent — the document says
+where the line broke.
+
+## The VS Code extension
+
+`vscode/` is a shim, and thin on purpose. Everything about what MarkRight means
+lives in the server, so the extension holds no glyph tables and no rules: each
+command sends a selection to the server and applies the edit it sends back.
+What is left is only what LSP cannot express — which keys are bound, and how the
+client soft-wraps on screen.
+
+```bash
+cd vscode && npm install && npm run compile
+```
+
+Then open the repository in VS Code and run the extension (F5). It activates on
+`.mr` and `.markright`, and finds `lsp_server.py` beside itself; point
+`markright.server.path` elsewhere if it lives somewhere else.
+
+| | |
+|---|---|
+| `ctrl+b` `ctrl+i` `ctrl+u` `ctrl+shift+h` | bold, italic, underline, highlight — toggling, so twice is undo |
+| `tab` / `shift+tab` | indent and outdent, keeping a selected subtree's shape |
+| `ctrl+shift+l` | turn the selection into a link and stub its expansion |
+| `MarkRight: Re-wrap` | fold at `markright.wrapColumn` |
+
+The extension also sets `editor.wordWrap` and turns off VS Code's ambiguous- and
+invisible-character highlighting for MarkRight files, which would otherwise flag
+every rail glyph and every EM space in the document.
+
+Soft wrapping on screen is the half that stays editor-specific. LSP has no way
+to say how a client wraps a line, so `editor.wordWrap` and `wrappingIndent` are
+set here as language defaults, while re-wrapping the document itself — which the
+format can express, with `╰` — stays in the server where every editor reaches it.
+
 
 Hypothesis example counts come from profiles in `conftest.py`:
 
@@ -113,6 +172,10 @@ HYPOTHESIS_PROFILE=thorough python3 -m pytest -q
 | `hazards.py` | which characters Markdown would read as markup. The writer escapes them, the linter reports them |
 | `lint.py` | reports on a document, never rejects one |
 | `renderers.py` | one Markdown string through every implementation on the machine |
+| `lsp_features.py` | reading a document: diagnostics, outline, folding, highlighting, hover. No protocol library |
+| `lsp_edits.py` | changing one: the rail on Enter, fixes, completion, wrapping. No protocol library |
+| `lsp_server.py` | the LSP glue over both, and nothing else |
+| `vscode/` | the VS Code shim: keybindings and wrap settings, no language knowledge |
 
 ## The documents
 

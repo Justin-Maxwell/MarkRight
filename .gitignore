@@ -11,3 +11,8 @@ __pycache__/
 # Generated. preview.py and separator_probe.py rebuild these from source.
 preview*.html
 separator-probe.md
+
+# The VS Code shim's build output and dependencies.
+vscode/node_modules/
+vscode/out/
+vscode/package-lock.json
