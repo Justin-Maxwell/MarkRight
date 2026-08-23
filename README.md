@@ -55,6 +55,7 @@ canonicalise, and only a second one changing something again is a defect.
 | `python3 lint.py FILE` | lint a MarkRight document |
 | `python3 renderers.py 'TEXT'` | render one Markdown string through every implementation installed |
 | `python3 separator_probe.py` | regenerate the delimiter-separator probe document |
+| `python3 compose.py` | regenerate the MarkRight block of `~/.XCompose` |
 | `python3 lsp_server.py` | the language server, speaking LSP over stdin and stdout |
 
 ## Editing MarkRight
@@ -121,6 +122,30 @@ understands: the text either side is the same node's text, and a round trip
 joins it back. The editor never has to fake a hanging indent — the document says
 where the line broke.
 
+### Compose keys
+
+`compose.py` emits the MarkRight block of a `~/.XCompose` file. The language
+server helps inside an editor that speaks LSP; a compose key helps everywhere
+else — a shell, a browser, a chat window — so both exist and neither covers the
+other's ground.
+
+```bash
+python3 compose.py >> ~/.XCompose
+xkbcli compile-compose --file ~/.XCompose
+```
+
+`[]x` wraps text in a pair, `]x` opens a line with one `]` per depth level. Every
+line prefix carries both mandatory separators, and a metanode has no depth-1
+binding because one there would annotate nothing — the linter reports it as
+MR011, and a key that can only produce a wrong line is a way to be wrong faster.
+
+Generated rather than written, for the reason the hand-written block it replaces
+demonstrates: its inline pairs were still exactly right, its line markers bound a
+marker set two schemes out of date, and its comment described the separator rule
+from before separators were mandatory. Nothing announced either drift, because a
+text file cannot be told that the table it was copied from has changed. Emitting
+it from `markright.py` means a glyph with no input method fails a test instead.
+
 ## The VS Code extension
 
 `vscode/` is a shim, and thin on purpose. Everything about what MarkRight means
@@ -175,6 +200,7 @@ HYPOTHESIS_PROFILE=thorough python3 -m pytest -q
 | `lsp_features.py` | reading a document: diagnostics, outline, folding, highlighting, hover. No protocol library |
 | `lsp_edits.py` | changing one: the rail on Enter, fixes, completion, wrapping. No protocol library |
 | `lsp_server.py` | the LSP glue over both, and nothing else |
+| `compose.py` | the `~/.XCompose` block, generated so it cannot drift |
 | `vscode/` | the VS Code shim: keybindings and wrap settings, no language knowledge |
 
 ## The documents
