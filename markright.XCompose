@@ -28,8 +28,8 @@
 # Line prefixes, depth 1 — ]x
 <Multi_key> <bracketright> <n>                               : "┋ ━ "	# node
 <Multi_key> <bracketright> <b>                               : "┋ ┅"	# blank node
-<Multi_key> <bracketright> <l>                               : "┊ ╰ "	# soft break, a soft line break
-<Multi_key> <bracketright> <p>                               : "┊ └ "	# hard break, a paragraph break
+<Multi_key> <bracketright> <l>                               : "┊ ╰ "	# soft break
+<Multi_key> <bracketright> <p>                               : "┊ └ "	# hard break
 
 # Line prefixes, depth 2 — ]]x
 <Multi_key> <bracketright> <bracketright> <n>                : "┋┋ ━ "	# node
@@ -40,8 +40,8 @@
 <Multi_key> <bracketright> <bracketright> <r>                : "┊┊ ┄ ⸈"	# metanode, expansion
 <Multi_key> <bracketright> <bracketright> <c>                : "┊┊ ┄ ⸲"	# metanode, comment
 <Multi_key> <bracketright> <bracketright> <d>                : "┊┊ ┄ ⸆"	# metanode, description
-<Multi_key> <bracketright> <bracketright> <l>                : "┊┊ ╰ "	# soft break, a soft line break
-<Multi_key> <bracketright> <bracketright> <p>                : "┊┊ └ "	# hard break, a paragraph break
+<Multi_key> <bracketright> <bracketright> <l>                : "┊┊ ╰ "	# soft break
+<Multi_key> <bracketright> <bracketright> <p>                : "┊┊ └ "	# hard break
 
 # Line prefixes, depth 3 — ]]]x
 <Multi_key> <bracketright> <bracketright> <bracketright> <n> : "┋┋┋ ━ "	# node
@@ -52,8 +52,8 @@
 <Multi_key> <bracketright> <bracketright> <bracketright> <r> : "┊┊┊ ┄ ⸈"	# metanode, expansion
 <Multi_key> <bracketright> <bracketright> <bracketright> <c> : "┊┊┊ ┄ ⸲"	# metanode, comment
 <Multi_key> <bracketright> <bracketright> <bracketright> <d> : "┊┊┊ ┄ ⸆"	# metanode, description
-<Multi_key> <bracketright> <bracketright> <bracketright> <l> : "┊┊┊ ╰ "	# soft break, a soft line break
-<Multi_key> <bracketright> <bracketright> <bracketright> <p> : "┊┊┊ └ "	# hard break, a paragraph break
+<Multi_key> <bracketright> <bracketright> <bracketright> <l> : "┊┊┊ ╰ "	# soft break
+<Multi_key> <bracketright> <bracketright> <bracketright> <p> : "┊┊┊ └ "	# hard break
 
 # Singletons
 <Multi_key> <bracketright> <v>                               : "␁MarkRight␟0.2␟boxdraw␟␍"	# version header, whole

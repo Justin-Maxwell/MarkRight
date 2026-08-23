@@ -81,14 +81,14 @@ INFIXES = {"chip": CHIP_SEP, "link": REF_SEP}
 # the short keys and bare `m` stays for the rare metanode without one.
 #
 # `l` and `p` are the hand-written block's keys, kept: LINE-BREAK and PARAGRAPH
-# continuation. A hard break is a paragraph break, so `p` is └; a soft break is
-# a soft line break, so `l` is ╰.
+# continuation, `l` for ╰ and `p` for └.
 #
-# The two are described here by what they mean, not by what any one target makes
-# of them. MarkRight is semantic: how a break reaches Markdown, or HTML, is the
-# transpiler's business and can differ per target without either marker changing
-# meaning. A soft break is the easy one, carrying no semantic weight at all —
-# it says only that the source line ended here, for convenience.
+# A hard break is where the line ending is part of the content — an address, a
+# poem, a verse. A soft break is the easy one, carrying no semantic weight at
+# all: it says only that the source line ended here, for convenience.
+#
+# Inter-paragraph spacing is not something MarkRight models. A second paragraph
+# inside one node has no spelling, deliberately, so neither marker is one.
 LINE_KEYS = [
     ("n", "node", "", "node"),
     ("b", "node", "", "blank node"),
@@ -98,8 +98,8 @@ LINE_KEYS = [
     ("r", "metanode", "⸈", "metanode, expansion"),
     ("c", "metanode", "⸲", "metanode, comment"),
     ("d", "metanode", "⸆", "metanode, description"),
-    ("l", "soft", "", "soft break, a soft line break"),
-    ("p", "hard", "", "hard break, a paragraph break"),
+    ("l", "soft", "", "soft break"),
+    ("p", "hard", "", "hard break"),
 ]
 
 # One bracket per level. Two is the common case and three is where hand-counting
