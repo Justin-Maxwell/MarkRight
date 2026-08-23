@@ -170,8 +170,26 @@ def test_the_version_header_can_be_typed_whole():
     assert m.parse_header(header).version == m.VERSION
 
 
-def test_the_block_says_it_is_generated():
-    text = compose.block()
+def test_the_committed_file_is_what_the_generator_produces():
+    """The committed markright.XCompose is the artefact people use — a compose
+    file is a format in its own right, and shipping only a program that prints
+    one would make every reader run it first.
+
+    Committing it costs nothing in truth-sources because of this test. Checking
+    is what prevents drift, not generating: the hand-written block that came
+    before drifted because nothing compared it to anything.
+    """
+    from pathlib import Path
+    committed = Path(__file__).with_name("markright.XCompose").read_text(encoding="utf-8")
+    assert committed == compose.block(), (
+        "markright.XCompose is stale; regenerate with: python3 compose.py > markright.XCompose"
+    )
+
+
+def test_the_committed_file_says_how_to_use_it():
+    from pathlib import Path
+    text = Path(__file__).with_name("markright.XCompose").read_text(encoding="utf-8")
+    assert "include" in text
     assert "compose.py" in text and "Do not edit by hand" in text
 
 
