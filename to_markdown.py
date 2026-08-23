@@ -99,6 +99,30 @@ def table_header(node: Node) -> Node | None:
     return kids[0] if kids else None
 
 
+LIST_KEYWORDS = frozenset({"$ordered-list", "$unordered-list", "$checkbox-list"})
+
+
+def list_container(node: Node) -> bool:
+    """A blank node whose only job is to carry a list keyword.
+
+    A Markdown list has no title, so the node standing for one has no text —
+    it exists to give the list a level of its own and somewhere to put the
+    keyword, exactly as an untitled table's container does. Emitting it as a
+    line would put an empty paragraph before a top-level list, and an empty
+    bullet before a nested one.
+
+    A node that carries a list keyword *and* text is a different thing: a real
+    node whose children happen to be a list. That one still renders itself.
+    """
+    if node.text or not node.blank:
+        return False
+    return bool(LIST_KEYWORDS & {
+        child.text[1:].strip().split("=")[0]
+        for child in node.children
+        if child.kind == "metanode" and child.form == "internal"
+    })
+
+
 def keywords_of(node: Node) -> set[str]:
     """Internal-attribute keywords declared on a node's metanode children."""
     return {
@@ -600,6 +624,19 @@ def render(doc: Document, options: Options = DEFAULT) -> tuple[str, list[str]]:
             emit(False, wrapper[0])
             walk(node, as_item, indent, bullet, checkbox, quote, wrapped=True)
             emit(False, wrapper[1])
+            return
+
+        if list_container(node):
+            # The container is not a line. Its children are the list, and they
+            # sit at this node's own indent rather than one level in — nothing
+            # was emitted here for them to hang under.
+            if "$ordered-list" in attrs.keywords:
+                child_bullet = "1."
+            else:
+                child_bullet = "-"
+            for kid in kids:
+                walk(kid, True, indent, child_bullet,
+                     "$checkbox-list" in attrs.keywords, quote)
             return
 
         if table_of(node) is not None:

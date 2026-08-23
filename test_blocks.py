@@ -207,3 +207,88 @@ def test_a_blank_list_item_survives_where_markdown_can_hold_one():
     assert markdown.splitlines() == ["# Notes", "", "- a", "- ", "- c"]
     assert not warnings
     assert md_to_mr(markdown) == source
+
+
+# --- a list at the top level -------------------------------------------------
+#
+# A list is explicit hierarchy, so it needs a level of its own. Its items are
+# children of a container, and the container is blank because a Markdown list
+# carries no title — ┅, exactly as an untitled table's container is.
+#
+# Without that level the items landed as roots, indistinguishable from
+# paragraphs, and every bullet was lost with no warning: a document went in as a
+# list and came back as prose.
+
+LISTS = {
+    "bulleted":  "- alpha\n- beta",
+    "ordered":   "1. one\n1. two",
+    "tasks":     "- [ ] todo\n- [x] done",
+    "nested":    "- outer\n  - inner",
+    "mixed":     "- a\n  - b\n- c",
+}
+
+
+@pytest.mark.parametrize("name", sorted(LISTS))
+def test_a_top_level_list_survives_the_round_trip(name):
+    markdown = LISTS[name]
+    source = md_to_mr(markdown)
+    back, warnings = mr_to_md(source)
+    assert back.strip() == markdown
+    assert not warnings
+
+
+@pytest.mark.parametrize("name", sorted(LISTS))
+def test_a_top_level_list_lints_clean(name):
+    assert [f.code for f in lint(md_to_mr(LISTS[name])) if f.severity == "error"] == []
+
+
+def test_the_container_is_a_blank_node_carrying_the_keyword():
+    lines = md_to_mr(LISTS["bulleted"]).splitlines()[1:]
+    assert lines[0].endswith(MARK_BLANK)            # ┅, the container
+    assert lines[1].endswith("⸋ $unordered-list")   # the keyword, on the container
+    assert lines[2].endswith("alpha")               # items are its children
+    assert lines[3].endswith("beta")
+
+
+def test_the_items_are_one_level_below_the_container():
+    from lsp_edits import read_line
+    depths = [read_line(line)[0] for line in md_to_mr(LISTS["bulleted"]).splitlines()[1:]]
+    assert depths == [1, 2, 2, 2]
+
+
+def test_an_ordered_list_keeps_its_numbering():
+    """The bullet is the one thing a node line cannot carry, so it has to come
+    from the container's keyword."""
+    lines = md_to_mr(LISTS["ordered"]).splitlines()[1:]
+    assert lines[1].endswith("⸋ $ordered-list")
+
+
+def test_a_task_list_keeps_its_boxes():
+    source = md_to_mr(LISTS["tasks"])
+    assert "⸋ $checkbox-list" in source
+    assert "⸋ $checked" in source
+
+
+def test_the_container_never_renders_a_line_of_its_own():
+    """Emitting it would put an empty paragraph before a top-level list, and an
+    empty bullet before a nested one."""
+    for markdown in LISTS.values():
+        back, _ = mr_to_md(md_to_mr(markdown))
+        assert back == back.strip()
+        assert "\n- \n" not in back and not back.startswith("- \n")
+
+
+def test_a_list_and_a_paragraph_are_no_longer_the_same_document():
+    """They used to be. Two bullets and two paragraphs both flattened to two
+    root nodes, so whatever came back was wrong for one of them."""
+    assert md_to_mr("- alpha\n- beta") != md_to_mr("alpha\n\nbeta")
+
+
+def test_a_node_with_text_still_renders_itself():
+    """Only a blank container is suppressed. A real node whose children happen
+    to be a list is a different thing and keeps its own line."""
+    source = build([(1, "node", "Shopping"), (2, "metanode", "⸋ $unordered-list"),
+                    (2, "node", "milk"), (2, "node", "eggs")])
+    markdown, _ = mr_to_md(source)
+    assert markdown.splitlines()[0] == "Shopping"
+    assert "- milk" in markdown

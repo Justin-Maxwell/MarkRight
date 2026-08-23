@@ -500,8 +500,19 @@ class Builder:
             return index + 1
 
         if token.type in ("bullet_list_open", "ordered_list_open"):
-            if host is not None:
-                self.bullets[id(host)] = "1." if token.type.startswith("ordered") else "-"
+            if host is None:
+                # A list is explicit hierarchy, so it needs a level of its own —
+                # otherwise its items land as roots, indistinguishable from
+                # paragraphs, and the bullets are gone for good. The container
+                # has nowhere to hang a title because a Markdown list has none,
+                # so it is blank on purpose: ┅, exactly as an untitled table's
+                # container is. This is the only shape restore_keywords can put
+                # a list keyword on, since the keyword describes the container
+                # rather than any one item.
+                host = Node(1, "node", "", blank=True)
+                self.doc.roots.append(host)
+                self.origin[id(host)] = "list"
+            self.bullets[id(host)] = "1." if token.type.startswith("ordered") else "-"
             index += 1
             while index < len(tokens) and tokens[index].type == "list_item_open":
                 index = self.list_item(tokens, index, host)
@@ -847,10 +858,16 @@ class Builder:
                 and not any(self.origin.get(id(g)) == "item" for g in k.children)
                 for k in listed
             )
+            # A container built for a list has no purpose but to be one, so the
+            # keyword cannot over-apply and is always written. The leaf test is
+            # for a node that has content of its own: there the keyword governs
+            # a subtree that was going to be a list regardless, and saying so
+            # again would claim the author asked for something they did not.
+            container = self.origin.get(id(node)) == "list"
             if bullet == "1.":
                 self.meta(node, "⸋ $ordered-list")     # ordered always survives
-            elif leaf:
-                self.meta(node, "⸋ $unordered-list")   # only where a leaf proves it
+            elif leaf or container:
+                self.meta(node, "⸋ $unordered-list")
 
         for kid in listed:
             if id(kid) not in self.checkboxes:
