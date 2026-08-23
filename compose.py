@@ -71,18 +71,15 @@ INFIXES = {"chip": CHIP_SEP, "link": REF_SEP}
 # Line prefixes. A metanode almost always carries a sigil, so the sigil forms get
 # the short keys and bare `m` stays for the rare metanode without one.
 #
-# The two break keys are `s` and `h`, replacing the hand-written block's `l` and
-# `p` — LINE-BREAK and PARAGRAPH continuation. Those letters were mnemonic for
-# names the format no longer uses: it calls them a soft break and a hard break,
-# and has since the rail scheme landed. The paragraph one is the hard break, so
-# `p` maps to `h` and `l` to `s`.
+# `l` and `p` are the hand-written block's keys, kept: LINE-BREAK and PARAGRAPH
+# continuation. A hard break is a paragraph break, so `p` is └; a soft break is
+# a soft line break, so `l` is ╰.
 #
-# "Soft break" is also the more honest name for what the soft one does. It is
-# rejoined as a space, so the line it ends is a line only in the source. Neither
-# break starts a new block: a hard break reaches Markdown as a backslash and
-# renders as <br>, inside the same paragraph as the text above it. A paragraph
-# boundary within one node's content has no spelling — see the glyph spec's open
-# items, where it is still recorded as undecided.
+# The two are described here by what they mean, not by what any one target makes
+# of them. MarkRight is semantic: how a break reaches Markdown, or HTML, is the
+# transpiler's business and can differ per target without either marker changing
+# meaning. A soft break is the easy one, carrying no semantic weight at all —
+# it says only that the source line ended here, for convenience.
 LINE_KEYS = [
     ("n", "node", "", "node"),
     ("b", "node", "", "blank node"),
@@ -92,8 +89,8 @@ LINE_KEYS = [
     ("r", "metanode", "⸈", "metanode, expansion"),
     ("c", "metanode", "⸲", "metanode, comment"),
     ("d", "metanode", "⸆", "metanode, description"),
-    ("s", "soft", "", "soft break, rejoined as a space"),
-    ("h", "hard", "", "hard break, <br> within the same paragraph"),
+    ("l", "soft", "", "soft break, a soft line break"),
+    ("p", "hard", "", "hard break, a paragraph break"),
 ]
 
 # One bracket per level. Two is the common case and three is where hand-counting

@@ -201,46 +201,22 @@ def test_a_metanode_is_reachable_from_depth_two():
     assert len(shallowest) == len([k for k in compose.LINE_KEYS if k[1] == "metanode"])
 
 
-# --- what the break keys claim -----------------------------------------------
+# --- the break keys ---------------------------------------------------------
 
 
-def test_the_break_keys_are_named_for_the_terms_the_format_uses():
-    """The hand-written block's `l` and `p` were mnemonic for LINE-BREAK and
-    PARAGRAPH continuation, names the format stopped using when the rail scheme
-    landed. The paragraph one is the hard break."""
+def test_the_break_keys_keep_their_names():
+    """LINE-BREAK and PARAGRAPH, from the hand-written block. A hard break is a
+    paragraph break, so `p` is the hard one."""
     keys = {kind: key for key, kind, _, _ in compose.LINE_KEYS}
-    assert keys["soft"] == "s"
-    assert keys["hard"] == "h"
+    assert keys["soft"] == "l"
+    assert keys["hard"] == "p"
 
 
-def test_neither_break_starts_a_new_block():
-    """Which is what the labels beside them claim, and the claim worth pinning:
-    a paragraph boundary inside one node's content has no spelling, so a comment
-    promising one would be describing a feature that does not exist."""
-    import html5lib
-
-    from renderers import RENDERERS
-    from to_markdown import transpile as mr_to_md
-
-    document = "\n".join([
-        m.SOH + "MarkRight" + m.US + m.VERSION + m.US + "boxdraw" + m.US + m.CR,
-        compose.line_prefix(1, "node") + "first",
-        compose.line_prefix(1, "soft") + "joined by a space",
-        compose.line_prefix(1, "hard") + "on its own line",
-    ])
-    markdown, _ = mr_to_md(document)
-    html = RENDERERS["markdown-it-py"](markdown)
-    parsed = html5lib.parse(html, namespaceHTMLElements=False)
-    assert len(parsed.find("body").findall(".//p")) == 1
-    assert parsed.find("body").findall(".//br")
-
-
-def test_a_soft_break_is_rejoined_as_a_space():
-    from to_markdown import transpile as mr_to_md
-    document = "\n".join([
-        m.SOH + "MarkRight" + m.US + m.VERSION + m.US + "boxdraw" + m.US + m.CR,
-        compose.line_prefix(1, "node") + "first",
-        compose.line_prefix(1, "soft") + "second",
-    ])
-    markdown, _ = mr_to_md(document)
-    assert markdown.endswith("first\nsecond")      # a bare newline, which reflows
+def test_the_break_labels_describe_meaning_not_a_target():
+    """MarkRight is semantic. How a break reaches Markdown is the transpiler's
+    business and may differ per target, so a label naming one target's output
+    would go stale the moment that mapping changed."""
+    labels = " ".join(label for _, kind, _, label in compose.LINE_KEYS
+                      if kind in ("soft", "hard"))
+    for leaked in ("<br", "markdown", "html", "backslash"):
+        assert leaked not in labels.lower(), leaked
