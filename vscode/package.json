@@ -5,16 +5,27 @@
   "version": "0.1.0",
   "publisher": "markright",
   "license": "MIT",
-  "engines": { "vscode": "^1.85.0" },
-  "categories": ["Programming Languages"],
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
   "main": "./out/extension.js",
-  "activationEvents": ["onLanguage:markright"],
+  "activationEvents": [
+    "onLanguage:markright"
+  ],
   "contributes": {
     "languages": [
       {
         "id": "markright",
-        "aliases": ["MarkRight"],
-        "extensions": [".mr", ".markright"],
+        "aliases": [
+          "MarkRight"
+        ],
+        "extensions": [
+          ".mr",
+          ".markright"
+        ],
         "configuration": "./language-configuration.json"
       }
     ],
@@ -52,30 +63,98 @@
       }
     },
     "commands": [
-      { "command": "markright.bold", "title": "MarkRight: Bold" },
-      { "command": "markright.italic", "title": "MarkRight: Italic" },
-      { "command": "markright.underline", "title": "MarkRight: Underline" },
-      { "command": "markright.highlight", "title": "MarkRight: Highlight" },
-      { "command": "markright.indent", "title": "MarkRight: Indent" },
-      { "command": "markright.outdent", "title": "MarkRight: Outdent" },
-      { "command": "markright.rewrap", "title": "MarkRight: Re-wrap" },
-      { "command": "markright.addReference", "title": "MarkRight: Add reference" },
-      { "command": "markright.addCodeBlock", "title": "MarkRight: Make a code block" }
+      {
+        "command": "markright.bold",
+        "title": "MarkRight: Bold"
+      },
+      {
+        "command": "markright.italic",
+        "title": "MarkRight: Italic"
+      },
+      {
+        "command": "markright.underline",
+        "title": "MarkRight: Underline"
+      },
+      {
+        "command": "markright.highlight",
+        "title": "MarkRight: Highlight"
+      },
+      {
+        "command": "markright.indent",
+        "title": "MarkRight: Indent"
+      },
+      {
+        "command": "markright.outdent",
+        "title": "MarkRight: Outdent"
+      },
+      {
+        "command": "markright.rewrapDocument",
+        "title": "MarkRight: Re-wrap"
+      },
+      {
+        "command": "markright.insertReference",
+        "title": "MarkRight: Add reference"
+      },
+      {
+        "command": "markright.insertCodeBlock",
+        "title": "MarkRight: Make a code block"
+      }
     ],
     "keybindings": [
-      { "command": "markright.bold", "key": "ctrl+b", "mac": "cmd+b", "when": "editorTextFocus && editorLangId == markright" },
-      { "command": "markright.italic", "key": "ctrl+i", "mac": "cmd+i", "when": "editorTextFocus && editorLangId == markright" },
-      { "command": "markright.underline", "key": "ctrl+u", "mac": "cmd+u", "when": "editorTextFocus && editorLangId == markright" },
-      { "command": "markright.highlight", "key": "ctrl+shift+h", "mac": "cmd+shift+h", "when": "editorTextFocus && editorLangId == markright" },
-      { "command": "markright.indent", "key": "tab", "when": "editorTextFocus && !editorHasSelection && !suggestWidgetVisible && editorLangId == markright" },
-      { "command": "markright.outdent", "key": "shift+tab", "when": "editorTextFocus && !suggestWidgetVisible && editorLangId == markright" },
-      { "command": "markright.addReference", "key": "ctrl+shift+l", "mac": "cmd+shift+l", "when": "editorTextFocus && editorLangId == markright" }
+      {
+        "command": "markright.bold",
+        "key": "ctrl+b",
+        "mac": "cmd+b",
+        "when": "editorTextFocus && editorLangId == markright"
+      },
+      {
+        "command": "markright.italic",
+        "key": "ctrl+i",
+        "mac": "cmd+i",
+        "when": "editorTextFocus && editorLangId == markright"
+      },
+      {
+        "command": "markright.underline",
+        "key": "ctrl+u",
+        "mac": "cmd+u",
+        "when": "editorTextFocus && editorLangId == markright"
+      },
+      {
+        "command": "markright.highlight",
+        "key": "ctrl+shift+h",
+        "mac": "cmd+shift+h",
+        "when": "editorTextFocus && editorLangId == markright"
+      },
+      {
+        "command": "markright.indent",
+        "key": "tab",
+        "when": "editorTextFocus && !editorHasSelection && !suggestWidgetVisible && editorLangId == markright"
+      },
+      {
+        "command": "markright.outdent",
+        "key": "shift+tab",
+        "when": "editorTextFocus && !suggestWidgetVisible && editorLangId == markright"
+      },
+      {
+        "command": "markright.insertReference",
+        "key": "ctrl+shift+l",
+        "mac": "cmd+shift+l",
+        "when": "editorTextFocus && editorLangId == markright"
+      }
     ]
   },
   "scripts": {
     "compile": "tsc -p ./",
-    "watch": "tsc -watch -p ./"
+    "watch": "tsc -watch -p ./",
+    "package": "vsce package"
   },
-  "dependencies": { "vscode-languageclient": "^9.0.1" },
-  "devDependencies": { "@types/node": "^20.0.0", "@types/vscode": "^1.85.0", "typescript": "^5.4.0" }
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.4.0",
+    "@vscode/vsce": "^3.0.0"
+  }
 }

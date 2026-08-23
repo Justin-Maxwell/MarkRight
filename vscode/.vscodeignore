@@ -1,0 +1,6 @@
+# Sources and build config: the compiled out/ is what ships.
+src/**
+tsconfig.json
+.vscodeignore
+**/*.map
+node_modules/**

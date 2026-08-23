@@ -11,6 +11,13 @@
  * position or a selection to the server and lets it decide what the edit is; the
  * server pushes the change back through workspace/applyEdit, which also lands it
  * in the undo history as a single step.
+ *
+ * The two sets of names have to differ. vscode-languageclient registers every
+ * command the server advertises in executeCommandProvider as a VS Code command
+ * of the same id, so an extension command sharing one is a duplicate
+ * registration — which throws, and takes activation down with it. The server
+ * keeps the plain names, those being its editor-agnostic API; the commands here
+ * are the ones a person invokes, and are named for what the person is doing.
  */
 import * as path from 'path';
 import { ExtensionContext, Range, Selection, commands, window, workspace } from 'vscode';
@@ -49,7 +56,15 @@ export function activate(context: ExtensionContext) {
         documentSelector: [{ scheme: 'file', language: 'markright' }],
     };
     client = new LanguageClient('markright', 'MarkRight', options, clientOptions);
-    client.start();
+    // Started rather than awaited, so a slow interpreter does not hold up
+    // activation — but a failure has to be said out loud. The usual cause is an
+    // interpreter that is missing or has no pygls, and silence there looks
+    // exactly like a language that simply has no features.
+    client.start().catch((reason) => {
+        window.showErrorMessage(
+            `MarkRight server failed to start (${options.command} ${server}): ${reason}`,
+        );
+    });
 
     const line = (selection: Selection) =>
         window.activeTextEditor!.document.lineAt(selection.start.line).text;
@@ -74,17 +89,17 @@ export function activate(context: ExtensionContext) {
         commands.registerCommand('markright.highlight', surround('highlight')),
         commands.registerCommand('markright.indent', reindent(1)),
         commands.registerCommand('markright.outdent', reindent(-1)),
-        commands.registerCommand('markright.rewrap', () =>
+        commands.registerCommand('markright.rewrapDocument', () =>
             run('markright.rewrap', (_selection, uri) =>
                 [uri, settings.get<number>('wrapColumn') ?? 80])),
-        commands.registerCommand('markright.addReference', () =>
+        commands.registerCommand('markright.insertReference', () =>
             run('markright.addReference', (selection, uri) => {
                 const text = line(selection);
                 return [uri, selection.start.line + 1,
                         column(text, selection.start.character),
                         column(text, selection.end.character)];
             })),
-        commands.registerCommand('markright.addCodeBlock', () =>
+        commands.registerCommand('markright.insertCodeBlock', () =>
             run('markright.addCodeBlock', (selection, uri) =>
                 [uri, selection.start.line + 1])),
     );

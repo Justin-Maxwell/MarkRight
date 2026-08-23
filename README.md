@@ -172,7 +172,7 @@ What is left is only what LSP cannot express — which keys are bound, and how t
 client soft-wraps on screen.
 
 ```bash
-cd vscode && npm install && npm run compile
+cd vscode && npm install && npm run compile     # npm run package for a .vsix
 ```
 
 Then open the repository in VS Code and run the extension (F5). It activates on
@@ -185,6 +185,14 @@ Then open the repository in VS Code and run the extension (F5). It activates on
 | `tab` / `shift+tab` | indent and outdent, keeping a selected subtree's shape |
 | `ctrl+shift+l` | turn the selection into a link and stub its expansion |
 | `MarkRight: Re-wrap` | fold at `markright.wrapColumn` |
+
+The extension's command ids differ from the server's on purpose.
+`vscode-languageclient` registers every command the server advertises under the
+same id, so a shared one is a duplicate registration — it throws, and takes
+activation down with it. The server keeps the plain names, being its
+editor-agnostic API; the extension's are named for what a person is doing.
+`test_vscode.py` asks the running server what it advertises and fails if the two
+sets ever meet again.
 
 The extension also sets `editor.wordWrap` and turns off VS Code's ambiguous- and
 invisible-character highlighting for MarkRight files, which would otherwise flag
