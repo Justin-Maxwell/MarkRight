@@ -71,10 +71,18 @@ INFIXES = {"chip": CHIP_SEP, "link": REF_SEP}
 # Line prefixes. A metanode almost always carries a sigil, so the sigil forms get
 # the short keys and bare `m` stays for the rare metanode without one.
 #
-# `l` and `p` are inherited from the hand-written block, where they were
-# LINE-BREAK and PARAGRAPH continuation. The current scheme calls the same two
-# things a hard and a soft break, so they map across — a real line break is hard,
-# convenience wrapping continues a paragraph.
+# The two break keys are `s` and `h`, replacing the hand-written block's `l` and
+# `p` — LINE-BREAK and PARAGRAPH continuation. Those letters were mnemonic for
+# names the format no longer uses: it calls them a soft break and a hard break,
+# and has since the rail scheme landed. The paragraph one is the hard break, so
+# `p` maps to `h` and `l` to `s`.
+#
+# "Soft break" is also the more honest name for what the soft one does. It is
+# rejoined as a space, so the line it ends is a line only in the source. Neither
+# break starts a new block: a hard break reaches Markdown as a backslash and
+# renders as <br>, inside the same paragraph as the text above it. A paragraph
+# boundary within one node's content has no spelling — see the glyph spec's open
+# items, where it is still recorded as undecided.
 LINE_KEYS = [
     ("n", "node", "", "node"),
     ("b", "node", "", "blank node"),
@@ -84,8 +92,8 @@ LINE_KEYS = [
     ("r", "metanode", "⸈", "metanode, expansion"),
     ("c", "metanode", "⸲", "metanode, comment"),
     ("d", "metanode", "⸆", "metanode, description"),
-    ("l", "hard", "", "hard break, a real line break"),
-    ("p", "soft", "", "soft break, convenience wrapping"),
+    ("s", "soft", "", "soft break, rejoined as a space"),
+    ("h", "hard", "", "hard break, <br> within the same paragraph"),
 ]
 
 # One bracket per level. Two is the common case and three is where hand-counting
